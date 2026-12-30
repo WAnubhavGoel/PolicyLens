@@ -7,29 +7,27 @@ import type { MatchInput } from "@/contracts/matching";
 import { authClient } from "@/lib/auth-client";
 
 type Relationship = "SELF" | "SPOUSE" | "CHILD" | "PARENT";
-type MemberDraft = { relationship: Relationship; ageYears: number };
+type Gender = "MALE" | "FEMALE" | "OTHER" | "UNKNOWN";
 type TriState = "yes" | "no" | "unknown";
 type IncomeBand =
   "UNKNOWN" | "UNDER_5L" | "5L_TO_10L" | "10L_TO_25L" | "ABOVE_25L";
 
-const CATEGORY_OPTIONS: Array<{ value: PolicyCategory; label: string }> = [
-  { value: "HEALTH", label: "Health" },
-  { value: "TERM_LIFE", label: "Term Life" },
-  { value: "MOTOR", label: "Motor (Private Car)" },
-];
-
-const RELATIONSHIP_OPTIONS: Relationship[] = [
-  "SELF",
-  "SPOUSE",
-  "CHILD",
-  "PARENT",
-];
+type MemberDraft = {
+  relationship: Relationship;
+  ageYears: number;
+  gender: Gender;
+};
 
 function parseTriState(value: string): TriState {
-  if (value === "yes" || value === "no") {
+  if (value === "yes" || value === "no") return value;
+  return "unknown";
+}
+
+function parseGender(value: string): Gender {
+  if (value === "MALE" || value === "FEMALE" || value === "OTHER") {
     return value;
   }
-  return "unknown";
+  return "UNKNOWN";
 }
 
 function parseRelationship(value: string): Relationship {
@@ -60,28 +58,33 @@ function formatInr(amount: number): string {
   return `₹${amount.toLocaleString("en-IN")}`;
 }
 
+function genderLabel(gender: Gender): string {
+  if (gender === "MALE") return "Male";
+  if (gender === "FEMALE") return "Female";
+  if (gender === "OTHER") return "Other";
+  return "Prefer not to say";
+}
+
 function TriStateSelect({
   label,
   value,
   onChange,
-  unknownLabel = "Unknown / No preference",
 }: {
   label: string;
   value: TriState;
   onChange: (next: TriState) => void;
-  unknownLabel?: string;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-sm font-bold">
+    <label className="flex flex-col gap-1.5 text-sm font-bold">
       {label}
       <select
         value={value}
         onChange={(event) => onChange(parseTriState(event.target.value))}
-        className="border-2 border-foreground bg-background px-3 py-2 font-normal"
+        className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
       >
         <option value="yes">Yes</option>
         <option value="no">No</option>
-        <option value="unknown">{unknownLabel}</option>
+        <option value="unknown">No preference</option>
       </select>
     </label>
   );
@@ -90,19 +93,19 @@ function TriStateSelect({
 export function QuestionnaireForm({
   initialCategory = "HEALTH",
   initialInput,
+  isDemo = false,
   hasSession,
 }: {
   initialCategory?: PolicyCategory;
   initialInput?: MatchInput | null;
+  isDemo?: boolean;
   hasSession: boolean;
 }) {
   const router = useRouter();
+  const category = initialInput?.category ?? initialCategory;
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [category, setCategory] = useState<PolicyCategory>(
-    initialInput?.category ?? initialCategory,
-  );
 
-  // Health fields (proposer kept separate from insured members).
+  // Health state.
   const initialHealth =
     initialInput?.category === "HEALTH" ? initialInput : null;
   const [healthCoverType, setHealthCoverType] = useState<
@@ -110,8 +113,7 @@ export function QuestionnaireForm({
   >(initialHealth?.coverType ?? "FAMILY_FLOATER");
   const [members, setMembers] = useState<MemberDraft[]>(
     initialHealth?.members ?? [
-      { relationship: "SELF", ageYears: 32 },
-      { relationship: "SPOUSE", ageYears: 30 },
+      { relationship: "SELF", ageYears: 30, gender: "UNKNOWN" },
     ],
   );
   const [healthCoverInr, setHealthCoverInr] = useState(
@@ -136,11 +138,14 @@ export function QuestionnaireForm({
       false,
   );
 
-  // Term Life fields.
+  // Term Life state.
   const initialTerm =
     initialInput?.category === "TERM_LIFE" ? initialInput : null;
   const [termAgeYears, setTermAgeYears] = useState(
-    initialTerm?.insuredAgeYears ?? 32,
+    initialTerm?.insuredAgeYears ?? 30,
+  );
+  const [termGender, setTermGender] = useState<Gender>(
+    initialTerm?.gender ?? "UNKNOWN",
   );
   const [termCoverInr, setTermCoverInr] = useState(
     initialTerm?.desiredCoverInr ?? 10000000,
@@ -161,7 +166,7 @@ export function QuestionnaireForm({
       false,
   );
 
-  // Motor fields.
+  // Motor state.
   const initialMotor = initialInput?.category === "MOTOR" ? initialInput : null;
   const [motorCoverType, setMotorCoverType] = useState<
     "COMPREHENSIVE" | "OWN_DAMAGE"
@@ -179,11 +184,11 @@ export function QuestionnaireForm({
     initialMotor?.mandatoryRequirements.includes("ZERO_DEP_ADDON") ?? false,
   );
 
-  // Shared optional fields and submission state.
+  // Optional shared fields.
   const [budgetInr, setBudgetInr] = useState(
     initialInput?.budgetInr ? String(initialInput.budgetInr) : "",
   );
-  const [notes, setNotes] = useState(initialInput?.notes ?? "");
+  const notes = initialInput?.notes ?? "";
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -221,6 +226,7 @@ export function QuestionnaireForm({
       return {
         category: "TERM_LIFE",
         insuredAgeYears: Math.floor(termAgeYears),
+        gender: termGender,
         desiredCoverInr: Math.floor(termCoverInr),
         durationYears: Math.floor(termDurationYears),
         annualIncomeBand,
@@ -246,28 +252,89 @@ export function QuestionnaireForm({
     };
   }
 
-  function changeCategory(next: PolicyCategory) {
-    setCategory(next);
-    setIdempotencyKey("");
-    setError(null);
-  }
+  function buildSummaryRows(): Array<{ label: string; value: string }> {
+    const rows: Array<{ label: string; value: string }> = [];
 
-  function goToReview() {
-    if (!idempotencyKey) {
-      setIdempotencyKey(crypto.randomUUID());
+    if (category === "HEALTH") {
+      rows.push({
+        label: "Cover type",
+        value:
+          healthCoverType === "FAMILY_FLOATER"
+            ? "Family Floater"
+            : "Individual",
+      });
+      rows.push({
+        label: "Members",
+        value: members
+          .map(
+            (m) =>
+              `${m.relationship} (${m.ageYears} yrs${m.gender !== "UNKNOWN" ? `, ${genderLabel(m.gender)}` : ""})`,
+          )
+          .join(", "),
+      });
+      rows.push({
+        label: "Cover amount",
+        value: formatInr(healthCoverInr),
+      });
+      if (maxWaitingMonths.trim()) {
+        rows.push({
+          label: "Max waiting period",
+          value: `${maxWaitingMonths} months${mandatoryWaiting ? " (must have)" : ""}`,
+        });
+      }
+      if (wantNoRoomRentLimit === "yes") {
+        rows.push({
+          label: "No room-rent cap",
+          value: mandatoryRoomRent ? "Must have" : "Preferred",
+        });
+      }
+    } else if (category === "TERM_LIFE") {
+      rows.push({
+        label: "Age & gender",
+        value: `${termAgeYears} yrs · ${genderLabel(termGender)}`,
+      });
+      rows.push({ label: "Cover amount", value: formatInr(termCoverInr) });
+      rows.push({ label: "Duration", value: `${termDurationYears} years` });
+      if (wantMonthlyIncomePayout === "yes") {
+        rows.push({
+          label: "Monthly payout",
+          value: mandatoryMonthlyPayout ? "Must have" : "Preferred",
+        });
+      }
+    } else {
+      rows.push({
+        label: "Cover type",
+        value: motorCoverType === "OWN_DAMAGE" ? "Own Damage" : "Comprehensive",
+      });
+      rows.push({ label: "Vehicle age", value: `${vehicleAgeYears} years` });
+      rows.push({ label: "Desired IDV", value: formatInr(desiredIdvInr) });
+      if (wantZeroDepAddon === "yes") {
+        rows.push({
+          label: "Zero-dep add-on",
+          value: mandatoryZeroDep ? "Must have" : "Preferred",
+        });
+      }
     }
-    setError(null);
-    setStep(3);
+
+    if (budgetInr.trim()) {
+      rows.push({
+        label: "Budget (context)",
+        value: formatInr(Number(budgetInr)),
+      });
+    }
+
+    return rows;
   }
 
   async function handleSubmit() {
     setSubmitting(true);
     setError(null);
 
+    // Ensure a silent background session exists so snapshots work without a login wall.
     if (!hasSession) {
-      const guest = await authClient.signIn.anonymous();
-      if (guest.error) {
-        setError(guest.error.message ?? "Could not start guest session.");
+      const anonymous = await authClient.signIn.anonymous();
+      if (anonymous.error) {
+        setError("Could not start screening. Please try again.");
         setSubmitting(false);
         return;
       }
@@ -283,15 +350,14 @@ export function QuestionnaireForm({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         idempotencyKey: key,
-        isDemo: false,
+        isDemo,
         input: buildInput(),
       }),
     });
 
     const data = await response.json();
-
     if (!response.ok) {
-      setError(data.message ?? "Could not create match snapshot.");
+      setError(data.message ?? "Could not find matching plans.");
       setSubmitting(false);
       return;
     }
@@ -301,60 +367,35 @@ export function QuestionnaireForm({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-3 gap-2">
         {[
-          { num: 1, label: "Basics" },
-          { num: 2, label: "Preferences & Hard Rules" },
-          { num: 3, label: "Review & Submit" },
+          { num: 1, label: "1. Basics" },
+          { num: 2, label: "2. Preferences" },
+          { num: 3, label: "3. Review" },
         ].map((item) => (
           <div
             key={item.num}
-            className={`brutal-badge px-4 py-2 ${
+            className={`rounded-lg border-2 border-foreground px-3 py-2 text-center text-xs font-bold ${
               step === item.num
                 ? "bg-accent-yellow"
                 : step > item.num
                   ? "bg-accent-mint"
-                  : "bg-surface"
+                  : "bg-surface text-muted"
             }`}
           >
-            Step {item.num}: {item.label}
+            {item.label}
           </div>
         ))}
       </div>
 
-      <div className="brutal-card flex flex-col gap-6 bg-surface p-6 sm:p-8">
+      <div className="brutal-card flex flex-col gap-6 p-6 sm:p-8">
         {step === 1 && (
           <>
-            <div>
-              <h2 className="text-xl font-extrabold">
-                1. Choose insurance category
-              </h2>
-              <p className="mt-1 text-xs text-muted">
-                No name, phone number, ID number, or medical record is required.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-3">
-                {CATEGORY_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => changeCategory(option.value)}
-                    className={`brutal-button text-sm ${
-                      category === option.value
-                        ? "bg-accent-yellow"
-                        : "bg-surface"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {category === "HEALTH" && (
-              <div className="flex flex-col gap-4 border-t-2 border-foreground pt-4">
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Cover type
+              <div className="flex flex-col gap-5">
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Who is this for?
                   <select
                     value={healthCoverType}
                     onChange={(event) =>
@@ -364,35 +405,38 @@ export function QuestionnaireForm({
                           : "FAMILY_FLOATER",
                       )
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   >
                     <option value="FAMILY_FLOATER">Family Floater</option>
                     <option value="INDIVIDUAL">Individual</option>
                   </select>
                 </label>
 
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold">
-                      Insured members (proposer kept separate)
-                    </span>
+                    <span className="text-sm font-bold">People covered</span>
                     <button
                       type="button"
                       onClick={() =>
                         setMembers([
                           ...members,
-                          { relationship: "PARENT", ageYears: 58 },
+                          {
+                            relationship: "PARENT",
+                            ageYears: 58,
+                            gender: "UNKNOWN",
+                          },
                         ])
                       }
-                      className="brutal-button bg-accent-sky px-3 py-1 text-xs"
+                      className="rounded-lg border-2 border-foreground bg-accent-sky px-3 py-1 text-xs font-bold"
                     >
-                      + Add member
+                      + Add person
                     </button>
                   </div>
+
                   {members.map((member, index) => (
                     <div
                       key={index}
-                      className="flex flex-wrap items-center gap-3 border-2 border-foreground p-3"
+                      className="flex flex-wrap items-center gap-3 rounded-lg border-2 border-foreground/80 bg-background p-3"
                     >
                       <select
                         value={member.relationship}
@@ -404,39 +448,57 @@ export function QuestionnaireForm({
                           };
                           setMembers(next);
                         }}
-                        className="border-2 border-foreground bg-background px-2 py-1 text-sm"
+                        className="rounded-lg border-2 border-foreground bg-surface px-2.5 py-1.5 text-sm"
                       >
-                        {RELATIONSHIP_OPTIONS.map((rel) => (
-                          <option key={rel} value={rel}>
-                            {rel}
-                          </option>
-                        ))}
+                        <option value="SELF">Self</option>
+                        <option value="SPOUSE">Spouse</option>
+                        <option value="CHILD">Child</option>
+                        <option value="PARENT">Parent</option>
                       </select>
-                      <label className="flex items-center gap-2 text-sm">
-                        Age (yrs):
-                        <input
-                          type="number"
-                          min={0}
-                          max={120}
-                          value={member.ageYears}
-                          onChange={(event) => {
-                            const next = [...members];
-                            next[index] = {
-                              ...member,
-                              ageYears: Number(event.target.value),
-                            };
-                            setMembers(next);
-                          }}
-                          className="w-20 border-2 border-foreground bg-background px-2 py-1 font-mono"
-                        />
-                      </label>
+
+                      <input
+                        type="number"
+                        min={0}
+                        max={120}
+                        aria-label="Age in years"
+                        value={member.ageYears}
+                        onChange={(event) => {
+                          const next = [...members];
+                          next[index] = {
+                            ...member,
+                            ageYears: Number(event.target.value),
+                          };
+                          setMembers(next);
+                        }}
+                        className="w-20 rounded-lg border-2 border-foreground bg-surface px-2.5 py-1.5 text-sm"
+                      />
+
+                      <select
+                        value={member.gender}
+                        aria-label="Gender"
+                        onChange={(event) => {
+                          const next = [...members];
+                          next[index] = {
+                            ...member,
+                            gender: parseGender(event.target.value),
+                          };
+                          setMembers(next);
+                        }}
+                        className="rounded-lg border-2 border-foreground bg-surface px-2.5 py-1.5 text-sm"
+                      >
+                        <option value="UNKNOWN">Gender (optional)</option>
+                        <option value="MALE">Male</option>
+                        <option value="FEMALE">Female</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+
                       {members.length > 1 && (
                         <button
                           type="button"
                           onClick={() =>
                             setMembers(members.filter((_, i) => i !== index))
                           }
-                          className="border-2 border-foreground bg-accent-coral px-2 py-1 text-xs font-bold"
+                          className="ml-auto text-xs font-bold text-red-700 underline"
                         >
                           Remove
                         </button>
@@ -445,8 +507,8 @@ export function QuestionnaireForm({
                   ))}
                 </div>
 
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Preferred sum insured (INR)
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  How much cover do you want? (INR)
                   <input
                     type="number"
                     min={100000}
@@ -455,19 +517,19 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setHealthCoverInr(Number(event.target.value))
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   />
                   <span className="text-xs font-normal text-muted">
-                    Current: {formatInr(healthCoverInr || 0)}
+                    {formatInr(healthCoverInr || 0)}
                   </span>
                 </label>
               </div>
             )}
 
             {category === "TERM_LIFE" && (
-              <div className="grid gap-4 border-t-2 border-foreground pt-4 sm:grid-cols-3">
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Insured age (years)
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Your age (years)
                   <input
                     type="number"
                     min={18}
@@ -476,10 +538,41 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setTermAgeYears(Number(event.target.value))
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-sm font-bold">
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Gender (optional)
+                  <select
+                    value={termGender}
+                    onChange={(event) =>
+                      setTermGender(parseGender(event.target.value))
+                    }
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
+                  >
+                    <option value="UNKNOWN">Prefer not to say</option>
+                    <option value="MALE">Male</option>
+                    <option value="FEMALE">Female</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Cover amount (INR)
+                  <input
+                    type="number"
+                    min={500000}
+                    step={500000}
+                    value={termCoverInr}
+                    onChange={(event) =>
+                      setTermCoverInr(Number(event.target.value))
+                    }
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
+                  />
+                  <span className="text-xs font-normal text-muted">
+                    {formatInr(termCoverInr || 0)}
+                  </span>
+                </label>
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
                   Policy duration (years)
                   <input
                     type="number"
@@ -489,28 +582,15 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setTermDurationYears(Number(event.target.value))
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Desired sum assured (INR)
-                  <input
-                    type="number"
-                    min={500000}
-                    step={500000}
-                    value={termCoverInr}
-                    onChange={(event) =>
-                      setTermCoverInr(Number(event.target.value))
-                    }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   />
                 </label>
               </div>
             )}
 
             {category === "MOTOR" && (
-              <div className="grid gap-4 border-t-2 border-foreground pt-4 sm:grid-cols-3">
-                <label className="flex flex-col gap-1 text-sm font-bold">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5 text-sm font-bold sm:col-span-2">
                   Cover type
                   <select
                     value={motorCoverType}
@@ -521,14 +601,14 @@ export function QuestionnaireForm({
                           : "COMPREHENSIVE",
                       )
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   >
                     <option value="COMPREHENSIVE">Comprehensive</option>
-                    <option value="OWN_DAMAGE">Own Damage</option>
+                    <option value="OWN_DAMAGE">Own Damage only</option>
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Vehicle age (years)
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Car age (years)
                   <input
                     type="number"
                     min={0}
@@ -537,11 +617,11 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setVehicleAgeYears(Number(event.target.value))
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Desired IDV (INR)
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Car value / IDV (INR)
                   <input
                     type="number"
                     min={50000}
@@ -550,19 +630,22 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setDesiredIdvInr(Number(event.target.value))
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   />
+                  <span className="text-xs font-normal text-muted">
+                    {formatInr(desiredIdvInr || 0)}
+                  </span>
                 </label>
               </div>
             )}
 
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => setStep(2)}
                 className="brutal-button bg-accent-yellow"
               >
-                Next: Preferences
+                Next →
               </button>
             </div>
           </>
@@ -570,14 +653,10 @@ export function QuestionnaireForm({
 
         {step === 2 && (
           <>
-            <h2 className="text-xl font-extrabold">
-              2. Preferences &amp; explicit mandatory constraints
-            </h2>
-
             {category === "HEALTH" && (
               <div className="flex flex-col gap-4">
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Maximum waiting period (months, leave blank for no limit)
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Maximum waiting period (months, optional)
                   <input
                     type="number"
                     min={0}
@@ -586,7 +665,7 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setMaxWaitingMonths(event.target.value)
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   />
                 </label>
                 <label className="flex items-center gap-2 text-sm">
@@ -596,14 +675,13 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setMandatoryWaiting(event.target.checked)
                     }
-                    className="h-4 w-4 border-2 border-foreground"
+                    className="h-4 w-4"
                   />
-                  Mark maximum waiting period as{" "}
-                  <span className="font-bold">mandatory</span>
+                  Must meet waiting period limit
                 </label>
 
                 <TriStateSelect
-                  label="Prefer no single private AC room-rent cap"
+                  label="No room-rent cap?"
                   value={wantNoRoomRentLimit}
                   onChange={setWantNoRoomRentLimit}
                 />
@@ -614,27 +692,25 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setMandatoryRoomRent(event.target.checked)
                     }
-                    className="h-4 w-4 border-2 border-foreground"
+                    className="h-4 w-4"
                   />
-                  Mark no room-rent cap as{" "}
-                  <span className="font-bold">mandatory</span>
+                  Must have no room-rent cap
                 </label>
               </div>
             )}
 
             {category === "TERM_LIFE" && (
               <div className="flex flex-col gap-4">
-                <label className="flex flex-col gap-1 text-sm font-bold">
-                  Annual income band (optional — never used for a salary
-                  multiplier)
+                <label className="flex flex-col gap-1.5 text-sm font-bold">
+                  Annual income band (optional)
                   <select
                     value={annualIncomeBand}
                     onChange={(event) =>
                       setAnnualIncomeBand(parseIncomeBand(event.target.value))
                     }
-                    className="border-2 border-foreground bg-background px-3 py-2 font-normal"
+                    className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
                   >
-                    <option value="UNKNOWN">Prefer not to say / Unknown</option>
+                    <option value="UNKNOWN">Prefer not to say</option>
                     <option value="UNDER_5L">Under ₹5 lakh</option>
                     <option value="5L_TO_10L">₹5 lakh – ₹10 lakh</option>
                     <option value="10L_TO_25L">₹10 lakh – ₹25 lakh</option>
@@ -642,13 +718,12 @@ export function QuestionnaireForm({
                   </select>
                 </label>
                 <TriStateSelect
-                  label="Tobacco status (optional)"
+                  label="Tobacco use (optional)"
                   value={tobaccoStatus}
                   onChange={setTobaccoStatus}
-                  unknownLabel="Unknown / Skip"
                 />
                 <TriStateSelect
-                  label="Prefer monthly income payout option"
+                  label="Monthly income payout option?"
                   value={wantMonthlyIncomePayout}
                   onChange={setWantMonthlyIncomePayout}
                 />
@@ -659,10 +734,9 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setMandatoryMonthlyPayout(event.target.checked)
                     }
-                    className="h-4 w-4 border-2 border-foreground"
+                    className="h-4 w-4"
                   />
-                  Mark monthly income payout as{" "}
-                  <span className="font-bold">mandatory</span>
+                  Must have monthly income payout
                 </label>
               </div>
             )}
@@ -670,7 +744,7 @@ export function QuestionnaireForm({
             {category === "MOTOR" && (
               <div className="flex flex-col gap-4">
                 <TriStateSelect
-                  label="Prefer zero depreciation add-on"
+                  label="Zero depreciation add-on?"
                   value={wantZeroDepAddon}
                   onChange={setWantZeroDepAddon}
                 />
@@ -681,57 +755,44 @@ export function QuestionnaireForm({
                     onChange={(event) =>
                       setMandatoryZeroDep(event.target.checked)
                     }
-                    className="h-4 w-4 border-2 border-foreground"
+                    className="h-4 w-4"
                   />
-                  Mark zero depreciation add-on as{" "}
-                  <span className="font-bold">mandatory</span>
+                  Must have zero depreciation add-on
                 </label>
               </div>
             )}
 
-            <div className="flex flex-col gap-4 border-t-2 border-foreground pt-4">
-              <label className="flex flex-col gap-1 text-sm font-bold">
-                Optional annual budget (INR)
-                <input
-                  type="number"
-                  min={1}
-                  placeholder="Optional — labelled 'Budget not assessed'"
-                  value={budgetInr}
-                  onChange={(event) => setBudgetInr(event.target.value)}
-                  className="border-2 border-foreground bg-background px-3 py-2 font-mono font-normal"
-                />
-              </label>
+            <label className="flex flex-col gap-1.5 border-t border-foreground/20 pt-4 text-sm font-bold">
+              Budget (optional, INR)
+              <input
+                type="number"
+                min={1}
+                placeholder="e.g. 20000"
+                value={budgetInr}
+                onChange={(event) => setBudgetInr(event.target.value)}
+                className="rounded-lg border-2 border-foreground bg-background px-3 py-2 font-normal"
+              />
+            </label>
 
-              <label className="flex flex-col gap-1 text-sm font-bold">
-                Optional free-text notes
-                <textarea
-                  rows={2}
-                  maxLength={500}
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  placeholder="Saved for context only — never converted into a mandatory rule automatically."
-                  className="border-2 border-foreground bg-background px-3 py-2 font-normal"
-                />
-              </label>
-            </div>
-
-            <div className="flex justify-between pt-2">
+            <div className="flex justify-between">
               <button
                 type="button"
-                onClick={() => {
-                  setError(null);
-                  setStep(1);
-                }}
+                onClick={() => setStep(1)}
                 className="brutal-button bg-surface"
               >
-                Back
+                ← Back
               </button>
               <button
                 type="button"
-                onClick={goToReview}
+                onClick={() => {
+                  if (!idempotencyKey) {
+                    setIdempotencyKey(crypto.randomUUID());
+                  }
+                  setStep(3);
+                }}
                 className="brutal-button bg-accent-yellow"
               >
-                Review Answers
+                Review →
               </button>
             </div>
           </>
@@ -739,38 +800,33 @@ export function QuestionnaireForm({
 
         {step === 3 && (
           <>
-            <h2 className="text-xl font-extrabold">3. Review &amp; Submit</h2>
-            <p className="text-sm text-muted">
-              Submitting saves one immutable match snapshot. Currently only
-              clearly labelled{" "}
-              <span className="font-bold">synthetic fixtures</span> are reviewed
-              and eligible while the 15 real insurer drafts await PDF review.
-            </p>
-            <pre className="overflow-x-auto border-2 border-foreground bg-background p-4 font-mono text-xs">
-              {JSON.stringify(buildInput(), null, 2)}
-            </pre>
-            {!hasSession && (
-              <p className="border-2 border-foreground bg-accent-sky px-3 py-2 text-xs font-bold">
-                Submitting will automatically start an isolated 24-hour guest
-                session.
-              </p>
-            )}
+            <h2 className="text-lg font-extrabold">Check your answers</h2>
+            <dl className="flex flex-col gap-2 rounded-lg border-2 border-foreground bg-background p-4 text-sm">
+              {buildSummaryRows().map((row) => (
+                <div
+                  key={row.label}
+                  className="flex flex-wrap justify-between gap-2 border-b border-foreground/10 pb-2 last:border-b-0 last:pb-0"
+                >
+                  <dt className="font-bold text-muted">{row.label}</dt>
+                  <dd className="font-semibold">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+
             {error && (
-              <p className="border-2 border-foreground bg-accent-coral px-3 py-2 text-sm font-semibold">
+              <p className="rounded-lg border-2 border-foreground bg-accent-coral px-3 py-2 text-sm font-semibold">
                 {error}
               </p>
             )}
-            <div className="flex justify-between pt-2">
+
+            <div className="flex justify-between">
               <button
                 type="button"
-                onClick={() => {
-                  setError(null);
-                  setStep(2);
-                }}
+                onClick={() => setStep(2)}
                 disabled={submitting}
                 className="brutal-button bg-surface disabled:opacity-50"
               >
-                Back
+                ← Back
               </button>
               <button
                 type="button"
@@ -778,7 +834,7 @@ export function QuestionnaireForm({
                 disabled={submitting}
                 className="brutal-button bg-accent-mint disabled:opacity-50"
               >
-                {submitting ? "Creating snapshot..." : "Run Preliminary Screen"}
+                {submitting ? "Finding plans..." : "See Matching Policies"}
               </button>
             </div>
           </>

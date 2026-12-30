@@ -3,63 +3,41 @@ import { getServerSession } from "@/server/http/session";
 
 export async function NavBar() {
   const session = await getServerSession();
+  const isRegistered = session !== null && !session.isAnonymous;
 
   return (
     <header className="border-b-2 border-foreground bg-surface">
       <nav
         aria-label="Primary"
-        className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4"
+        className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-6 py-4"
       >
-        <Link href="/" className="flex items-center gap-3 font-black text-xl">
-          <span className="brutal-badge bg-accent-yellow text-sm">PL</span>
-          <span>PolicyLens</span>
+        <Link href="/" className="flex items-center gap-2.5">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border-2 border-foreground bg-accent-yellow text-sm font-black shadow-[2px_2px_0px_#141414]">
+            PL
+          </span>
+          <span className="text-xl font-black tracking-tight">PolicyLens</span>
         </Link>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            href="/questionnaire"
-            className="brutal-button bg-accent-yellow px-4 py-1.5 text-sm"
-          >
-            Find a Policy
-          </Link>
-          <Link
-            href="/existing-policy"
-            className="brutal-button bg-surface px-4 py-1.5 text-sm"
-          >
-            Existing Policy
-          </Link>
-          <Link
-            href="/catalog"
-            className="brutal-button bg-surface px-4 py-1.5 text-sm"
-          >
-            Catalog
-          </Link>
-          {session ? (
+        <div className="flex items-center gap-3">
+          {isRegistered ? (
             <>
               <Link
                 href="/saved"
-                className="brutal-button bg-surface px-4 py-1.5 text-sm"
+                className="text-sm font-bold text-foreground hover:underline"
               >
                 Saved
               </Link>
-              <span
-                className={`brutal-badge ${
-                  session.isAnonymous ? "bg-accent-sky" : "bg-accent-mint"
-                }`}
-              >
-                {session.isAnonymous ? "Guest Session" : session.name}
-              </span>
               <Link
                 href="/account"
-                className="brutal-button bg-surface px-4 py-1.5 text-sm"
+                className="brutal-button bg-accent-mint px-4 py-1.5 text-sm"
               >
-                Account
+                {session.name}
               </Link>
             </>
           ) : (
             <Link
               href="/sign-in"
-              className="brutal-button bg-accent-yellow px-4 py-1.5 text-sm"
+              className="brutal-button bg-surface px-4 py-1.5 text-sm"
             >
               Sign In
             </Link>

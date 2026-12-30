@@ -178,7 +178,11 @@ export async function acceptGuestTransfer(input: {
         await tx.bookmark.deleteMany({ where: { ownerId: anonymousUserId } });
       }
 
-      // Phase 6 will reassign Conversation rows inside this same transaction.
+      // Transfer owned conversations atomically with snapshots and bookmarks.
+      await tx.conversation.updateMany({
+        where: { ownerId: anonymousUserId },
+        data: { ownerId: input.targetUserId },
+      });
 
       await tx.guestTransferOffer.update({
         where: { id: input.offerId },

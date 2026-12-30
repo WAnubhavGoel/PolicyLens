@@ -22,6 +22,7 @@ model User {
   targetOffers   GuestTransferOffer[] @relation("TransferTarget")
   matchSessions  MatchSession[]
   bookmarks      Bookmark[]
+  conversations  Conversation[]
 
   @@index([isAnonymous, createdAt])
   @@map("user")
@@ -243,6 +244,7 @@ model PolicyVariant {
   rules               RuleFact[]
   matchResults        MatchResult[]
   bookmarks           Bookmark[]
+  conversations       Conversation[]
 
   @@unique([policyVersionId, variantKey])
   @@map("policy_variant")
@@ -374,6 +376,8 @@ model DocumentChunk {
   createdAt       DateTime                 @default(now())
   updatedAt       DateTime                 @updatedAt
 
+  citations       ChatCitation[]
+
   @@unique([documentId, pageNumber, ordinal, indexVersion])
   @@index([documentId, indexVersion, isPublished])
   @@index([clauseId])
@@ -423,6 +427,7 @@ model MatchSession {
   createdAt      DateTime       @default(now())
 
   results        MatchResult[]
+  conversations  Conversation[]
 
   @@unique([ownerId, idempotencyKey])
   @@index([ownerId, createdAt])
@@ -469,4 +474,81 @@ model Bookmark {
   @@unique([ownerId, policyVersionId, policyVariantId])
   @@index([ownerId, createdAt])
   @@map("bookmark")
+}
+
+// ---------- Phase 6: Single-Agent Grounded Chat ----------
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+model Conversation {
+  id                String         @id @default(cuid())
+  ownerId           String
+  owner             User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  matchSessionId    String?
+  matchSession      MatchSession?  @relation(fields: [matchSessionId], references: [id], onDelete: Cascade)
+  existingVariantId String?
+  existingVariant   PolicyVariant? @relation(fields: [existingVariantId], references: [id], onDelete: Restrict)
+  expiresAt         DateTime
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  messages          ChatMessage[]
+
+  @@index([ownerId, createdAt])
+  @@index([expiresAt])
+  @@map("conversation")
+}
+
+model ChatMessage {
+  id              String         @id @default(cuid())
+  conversationId  String
+  conversation    Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  clientMessageId String
+  role            MessageRole
+  text            String
+  action          String?
+  createdAt       DateTime       @default(now())
+
+  citations       ChatCitation[]
+  runs            ChatRun[]
+
+  @@unique([conversationId, clientMessageId])
+  @@index([conversationId, createdAt])
+  @@map("chat_message")
+}
+
+model ChatCitation {
+  id         String        @id @default(cuid())
+  messageId  String
+  message    ChatMessage   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  chunkId    String
+  chunk      DocumentChunk @relation(fields: [chunkId], references: [id], onDelete: Restrict)
+  variantId  String
+  documentId String
+  pdfPage    Int
+  section    String?
+  quote      String
+  claimText  String
+
+  @@index([messageId])
+  @@map("chat_citation")
+}
+
+model ChatRun {
+  id         String      @id @default(cuid())
+  messageId  String
+  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  route      String
+  mode       String
+  provider   String
+  modelName  String
+  elapsedMs  Int
+  errorCode  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([messageId])
+  @@map("chat_run")
 }

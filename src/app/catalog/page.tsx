@@ -220,9 +220,7 @@ export default function CatalogPage({
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-12">
       <header className="flex flex-col gap-2 border-b-2 border-foreground pb-6">
-        <span className="brutal-badge w-fit bg-accent-yellow">
-          Catalog · Phase 2
-        </span>
+        <span className="brutal-badge w-fit bg-accent-yellow">Catalog</span>
         <h1 className="text-4xl font-black tracking-tight">
           Private Insurer Catalog (Health, Term Life &amp; Motor)
         </h1>

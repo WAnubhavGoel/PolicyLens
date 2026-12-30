@@ -12,19 +12,12 @@ type CompareOption = {
 };
 
 type ComparedVariant = {
-  policyVersionId: string;
   policyVariantId: string;
   productName: string;
   variantName: string;
-  insurerName: string;
-  uin: string | null;
-  isSynthetic: boolean;
   status: string;
-  rank: number | null;
   score: number | null;
-  evidenceCoverage: number;
   matchedPreferences: string[];
-  missingEvidence: string[];
   drawbacks: string[];
   ruleChecks: RuleCheckRecord[];
 };
@@ -52,7 +45,7 @@ export function MatchComparePanel({
       return;
     }
     if (selectedIds.length >= 3) {
-      setError("Select at most 3 plans to compare.");
+      setError("Pick up to 3 plans to compare.");
       return;
     }
     setSelectedIds([...selectedIds, variantId]);
@@ -60,7 +53,7 @@ export function MatchComparePanel({
 
   async function runCompare() {
     if (selectedIds.length < 2) {
-      setError("Select 2 or 3 plans to compare.");
+      setError("Pick at least 2 plans to compare.");
       return;
     }
 
@@ -74,7 +67,6 @@ export function MatchComparePanel({
     });
 
     const data = await response.json();
-
     if (!response.ok) {
       setError(data.message ?? "Could not compare selected plans.");
       setLoading(false);
@@ -86,34 +78,29 @@ export function MatchComparePanel({
   }
 
   return (
-    <section className="brutal-card flex flex-col gap-4 bg-surface p-6">
+    <section className="brutal-card flex flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black">Compare 2–3 Plans Side by Side</h2>
-          <p className="text-xs text-muted">
-            Select plans from this saved snapshot to compare facts and source
-            pages.
-          </p>
+          <h2 className="text-lg font-black">Compare plans</h2>
+          <p className="text-xs text-muted">Pick 2 or 3 plans side by side.</p>
         </div>
         <button
           type="button"
           onClick={runCompare}
           disabled={loading || selectedIds.length < 2}
-          className="brutal-button bg-accent-yellow text-sm disabled:opacity-50"
+          className="brutal-button bg-accent-yellow px-4 py-1.5 text-sm disabled:opacity-50"
         >
-          {loading
-            ? "Comparing..."
-            : `Compare Selected (${selectedIds.length}/3)`}
+          {loading ? "Comparing..." : `Compare (${selectedIds.length})`}
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         {options.map((option) => {
           const checked = selectedIds.includes(option.policyVariantId);
           return (
             <label
               key={option.policyVariantId}
-              className={`flex cursor-pointer items-center gap-2 border-2 border-foreground px-3 py-2 text-xs font-bold ${
+              className={`flex cursor-pointer items-center gap-2 rounded-full border-2 border-foreground px-3.5 py-1.5 text-xs font-bold ${
                 checked ? "bg-accent-sky" : "bg-background"
               }`}
             >
@@ -121,95 +108,75 @@ export function MatchComparePanel({
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggleVariant(option.policyVariantId)}
-                className="h-4 w-4"
+                className="h-3.5 w-3.5"
               />
-              <span>
-                {option.productName} ({option.status})
-              </span>
+              {option.productName}
             </label>
           );
         })}
       </div>
 
       {error && (
-        <p className="border-2 border-foreground bg-accent-coral px-3 py-2 text-xs font-semibold">
+        <p className="rounded-lg border-2 border-foreground bg-accent-coral px-3 py-2 text-xs font-semibold">
           {error}
         </p>
       )}
 
       {matrix && (
-        <div className="overflow-x-auto border-2 border-foreground">
+        <div className="overflow-x-auto rounded-lg border-2 border-foreground">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b-2 border-foreground bg-accent-yellow">
-                <th className="p-3 font-mono uppercase">Field</th>
+                <th className="p-3 font-bold">Detail</th>
                 {matrix.map((variant) => (
                   <th key={variant.policyVariantId} className="p-3 font-black">
-                    {variant.productName} — {variant.variantName}
+                    {variant.productName}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              <tr className="border-b border-foreground/20">
-                <td className="p-3 font-bold">Status / Score</td>
+              <tr className="border-b border-foreground/15">
+                <td className="p-3 font-bold">Match Score</td>
                 {matrix.map((v) => (
-                  <td key={v.policyVariantId} className="p-3 font-mono">
-                    {v.status} · {v.score !== null ? `${v.score}%` : "Unranked"}
+                  <td key={v.policyVariantId} className="p-3 font-bold">
+                    {v.score !== null ? `${v.score}%` : v.status}
                   </td>
                 ))}
               </tr>
-              <tr className="border-b border-foreground/20">
-                <td className="p-3 font-bold">Evidence Coverage</td>
-                {matrix.map((v) => (
-                  <td key={v.policyVariantId} className="p-3 font-mono">
-                    {Math.round(v.evidenceCoverage * 100)}%
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-b border-foreground/20">
-                <td className="p-3 font-bold">Matched Preferences</td>
+              <tr className="border-b border-foreground/15">
+                <td className="p-3 font-bold">What matches</td>
                 {matrix.map((v) => (
                   <td key={v.policyVariantId} className="p-3">
                     {v.matchedPreferences.join(" · ") || "—"}
                   </td>
                 ))}
               </tr>
-              <tr className="border-b border-foreground/20">
-                <td className="p-3 font-bold">Drawbacks</td>
+              <tr className="border-b border-foreground/15">
+                <td className="p-3 font-bold">Watch out</td>
                 {matrix.map((v) => (
                   <td key={v.policyVariantId} className="p-3">
                     {v.drawbacks.join(" · ") || "—"}
                   </td>
                 ))}
               </tr>
-              <tr className="border-b border-foreground/20">
-                <td className="p-3 font-bold">Missing Evidence</td>
-                {matrix.map((v) => (
-                  <td key={v.policyVariantId} className="p-3">
-                    {v.missingEvidence.join(" · ") || "None"}
-                  </td>
-                ))}
-              </tr>
               <tr>
-                <td className="p-3 font-bold">Rule Evidence Links</td>
+                <td className="p-3 font-bold">Sources</td>
                 {matrix.map((v) => (
                   <td key={v.policyVariantId} className="p-3">
-                    <ul className="flex flex-col gap-1 font-mono">
-                      {v.ruleChecks.map((check) => (
-                        <li key={check.ruleKey}>
-                          [{check.status}] {check.ruleKey}{" "}
-                          {check.documentId && check.evidencePage !== null && (
-                            <Link
-                              href={`/evidence/${check.documentId}?page=${check.evidencePage}`}
-                              className="underline"
-                            >
-                              p.{check.evidencePage}
-                            </Link>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="flex flex-wrap gap-2">
+                      {v.ruleChecks
+                        .filter((c) => c.documentId && c.evidencePage !== null)
+                        .map((check) => (
+                          <Link
+                            key={check.ruleKey}
+                            href={`/evidence/${check.documentId}?page=${check.evidencePage}`}
+                            className="font-semibold underline"
+                          >
+                            p.{check.evidencePage}
+                          </Link>
+                        ))}
+                    </div>
                   </td>
                 ))}
               </tr>

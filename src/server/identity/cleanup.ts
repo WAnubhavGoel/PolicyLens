@@ -62,6 +62,10 @@ export async function runGuestAndQuotaCleanup(
     where: { expiresAt: { lt: now } },
   });
 
+  await prisma.conversation.deleteMany({
+    where: { expiresAt: { lt: now } },
+  });
+
   return {
     deletedGuestUsers,
     deletedExpiredSessions: deletedExpiredSessions.count,

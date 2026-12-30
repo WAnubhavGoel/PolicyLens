@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PolicyLens — India Health, Term Life & Motor Screening",
+  title: "PolicyLens — Compare Insurance Simply",
   description:
-    "Preliminary screening and source-linked clause comparison for Indian private Health, Term Life, and Motor insurance policies.",
+    "Pick Health, Term Life, or Motor insurance, answer a short questionnaire, compare plans, and ask questions with document citations.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -27,21 +27,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <div
-          role="note"
-          className="border-b-2 border-foreground bg-accent-amber px-4 py-2 text-center text-sm font-bold"
-        >
-          Preliminary screening only. Confirm terms, price and acceptance with
-          the insurer.
-        </div>
         <Suspense
           fallback={
-            <header className="h-[68px] border-b-2 border-foreground bg-surface" />
+            <header className="h-[72px] border-b-2 border-foreground bg-surface" />
           }
         >
           <NavBar />
         </Suspense>
         <div className="flex-1">{children}</div>
+        <footer className="border-t border-foreground/15 px-6 py-4 text-center text-xs text-muted">
+          Preliminary screening only. Confirm terms, price and acceptance with
+          the insurer.
+        </footer>
       </body>
     </html>
   );

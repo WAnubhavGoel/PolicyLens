@@ -183,9 +183,14 @@ export const QUESTIONNAIRE_DEFINITIONS: {
 
 const triStateSchema = z.enum(["yes", "no", "unknown"]).default("unknown");
 
+export const genderSchema = z
+  .enum(["MALE", "FEMALE", "OTHER", "UNKNOWN"])
+  .default("UNKNOWN");
+
 export const healthMemberSchema = z.object({
   relationship: z.enum(["SELF", "SPOUSE", "CHILD", "PARENT"]),
   ageYears: z.number().int().min(0).max(120),
+  gender: genderSchema,
 });
 
 export const healthMatchInputSchema = z.object({
@@ -205,6 +210,7 @@ export const healthMatchInputSchema = z.object({
 export const termMatchInputSchema = z.object({
   category: z.literal("TERM_LIFE"),
   insuredAgeYears: z.number().int().min(0).max(120),
+  gender: genderSchema,
   desiredCoverInr: z.number().int().positive(),
   durationYears: z.number().int().min(1).max(80),
   annualIncomeBand: z
