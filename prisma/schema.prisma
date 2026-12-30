@@ -1,0 +1,472 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  isAnonymous   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions       Session[]
+  accounts       Account[]
+  targetOffers   GuestTransferOffer[] @relation("TransferTarget")
+  matchSessions  MatchSession[]
+  bookmarks      Bookmark[]
+
+  @@index([isAnonymous, createdAt])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@index([expiresAt])
+  @@map("verification")
+}
+
+// Used by Better Auth database-backed rate limiting across serverless instances.
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rateLimit")
+}
+
+// Atomic expiring counters for per-session and per-IP PolicyLens quotas.
+model QuotaCounter {
+  key       String   @id
+  count     Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("quota_counter")
+}
+
+// Records a verified guest-to-registered pair after OAuth sign-in so the user
+// must explicitly consent before data is transferred and guest access is removed.
+// anonymousUserId is nullable (no FK cascade delete) so retries can detect completion safely.
+model GuestTransferOffer {
+  id              String    @id @default(cuid())
+  anonymousUserId String?
+  targetUserId    String
+  targetUser      User      @relation("TransferTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  expiresAt       DateTime
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([anonymousUserId, targetUserId])
+  @@index([targetUserId])
+  @@index([expiresAt])
+  @@map("guest_transfer_offer")
+}
+
+// ---------- Phase 2: Catalog ----------
+
+enum PolicyCategory {
+  HEALTH
+  TERM_LIFE
+  MOTOR
+}
+
+enum ReviewState {
+  DRAFT
+  REVIEWED
+  REJECTED
+}
+
+enum NewBusinessStatus {
+  OPEN
+  CLOSED
+  UNKNOWN
+}
+
+enum DocumentType {
+  WORDING
+  PROSPECTUS
+  CIS
+  SERVICING_GUIDE
+  CLAIMS_GUIDE
+  GLOSSARY
+}
+
+enum RuleKind {
+  HARD_RULE
+  BENEFIT_FACT
+}
+
+enum RuleOperator {
+  MIN_AGE
+  MAX_AGE
+  MIN_COVER
+  MAX_COVER
+  MIN_TERM_YEARS
+  MAX_TERM_YEARS
+  MAX_MATURITY_AGE
+  MIN_INCOME
+  MAX_VEHICLE_AGE
+  WAITING_PERIOD_MONTHS
+  ALLOWED_VALUES
+  BOOLEAN_FLAG
+}
+
+model Insurer {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  name        String
+  isSynthetic Boolean   @default(false)
+  websiteUrl  String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  products    Product[]
+
+  @@map("insurer")
+}
+
+model Product {
+  id          String          @id @default(cuid())
+  productKey  String          @unique
+  name        String
+  category    PolicyCategory
+  insurerId   String
+  insurer     Insurer         @relation(fields: [insurerId], references: [id], onDelete: Restrict)
+  isSynthetic Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  versions    PolicyVersion[]
+
+  @@index([category])
+  @@map("product")
+}
+
+model PolicyVersion {
+  id                String            @id @default(cuid())
+  productId         String
+  product           Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  uin               String?
+  versionLabel      String
+  effectiveFrom     DateTime?
+  effectiveTo       DateTime?
+  reviewState       ReviewState       @default(DRAFT)
+  newBusinessStatus NewBusinessStatus @default(UNKNOWN)
+  reviewedAt        DateTime?
+  reviewedBy        String?
+  isArchived        Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  variants          PolicyVariant[]
+  documents         PolicyDocument[]
+  matchResults      MatchResult[]
+  bookmarks         Bookmark[]
+
+  @@unique([productId, versionLabel])
+  @@index([reviewState, newBusinessStatus])
+  @@map("policy_version")
+}
+
+model PolicyVariant {
+  id                  String        @id @default(cuid())
+  policyVersionId     String
+  policyVersion       PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+  variantKey          String
+  name                String
+  minCoverInr         BigInt?
+  maxCoverInr         BigInt?
+  minTermYears        Int?
+  maxTermYears        Int?
+  minEntryAge         Int?
+  maxEntryAge         Int?
+  maxMaturityAge      Int?
+  maxVehicleAgeYears  Int?
+  supportedCoverTypes String[]
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  rules               RuleFact[]
+  matchResults        MatchResult[]
+  bookmarks           Bookmark[]
+
+  @@unique([policyVersionId, variantKey])
+  @@map("policy_variant")
+}
+
+model PolicyDocument {
+  id              String        @id @default(cuid())
+  policyVersionId String
+  policyVersion   PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+  docType         DocumentType
+  filePath        String?
+  sourceUrl       String
+  checksumSha256  String?
+  revision        Int           @default(1)
+  language        String        @default("en")
+  permittedUsage  String        @default("UNKNOWN")
+  retrievedAt     DateTime?
+  reviewState     ReviewState   @default(DRAFT)
+  reviewedAt      DateTime?
+  reviewedBy      String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  ruleFacts       RuleFact[]
+  pages           DocumentPage[]
+  chunks          DocumentChunk[]
+  ingestionRuns   IngestionRun[]
+
+  @@unique([policyVersionId, docType, revision])
+  @@index([checksumSha256])
+  @@map("policy_document")
+}
+
+model RuleFact {
+  id              String         @id @default(cuid())
+  policyVariantId String
+  policyVariant   PolicyVariant  @relation(fields: [policyVariantId], references: [id], onDelete: Cascade)
+  documentId      String
+  document        PolicyDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  ruleKey         String
+  kind            RuleKind
+  operator        RuleOperator
+  subject         String
+  valueNumber     BigInt?
+  valueBoolean    Boolean?
+  valueText       String?
+  valueList       String[]
+  unit            String?
+  applicability   String?
+  evidencePage    Int
+  evidenceSection String
+  reviewState     ReviewState    @default(DRAFT)
+  reviewedAt      DateTime?
+  reviewedBy      String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([policyVariantId, ruleKey])
+  @@index([policyVariantId, kind, reviewState])
+  @@map("rule_fact")
+}
+
+// ---------- Phase 3: Offline Evidence Ingestion ----------
+
+enum PageExtractionStatus {
+  OK
+  BLANK
+  QUARANTINED
+}
+
+enum IngestionStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model IndexMetadata {
+  indexVersion   String          @id
+  provider       String
+  modelName      String
+  dimensions     Int
+  chunkerVersion String
+  documentFormat String
+  queryFormat    String
+  createdAt      DateTime        @default(now())
+
+  chunks         DocumentChunk[]
+  ingestionRuns  IngestionRun[]
+
+  @@map("index_metadata")
+}
+
+model DocumentPage {
+  id               String               @id @default(cuid())
+  documentId       String
+  document         PolicyDocument       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  pageNumber       Int
+  printedLabel     String?
+  rawText          String
+  extractionStatus PageExtractionStatus @default(OK)
+  qualityNote      String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  chunks           DocumentChunk[]
+
+  @@unique([documentId, pageNumber])
+  @@map("document_page")
+}
+
+model DocumentChunk {
+  id              String                   @id @default(cuid())
+  documentId      String
+  document        PolicyDocument           @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentPageId  String
+  documentPage    DocumentPage             @relation(fields: [documentPageId], references: [id], onDelete: Cascade)
+  pageNumber      Int
+  continuedToPage Int?
+  ordinal         Int
+  sectionPath     String?
+  clauseId        String?
+  text            String
+  tokenEstimate   Int
+  indexVersion    String
+  indexMetadata   IndexMetadata            @relation(fields: [indexVersion], references: [indexVersion], onDelete: Restrict)
+  isPublished     Boolean                  @default(false)
+  embedding       Unsupported("vector(768)")?
+  searchVector    Unsupported("tsvector")?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@unique([documentId, pageNumber, ordinal, indexVersion])
+  @@index([documentId, indexVersion, isPublished])
+  @@index([clauseId])
+  @@map("document_chunk")
+}
+
+model IngestionRun {
+  id               String          @id @default(cuid())
+  documentId       String
+  document         PolicyDocument  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  indexVersion     String
+  indexMetadata    IndexMetadata   @relation(fields: [indexVersion], references: [indexVersion], onDelete: Restrict)
+  status           IngestionStatus @default(RUNNING)
+  lastCompletedPage Int            @default(0)
+  totalPages       Int             @default(0)
+  chunksWritten    Int             @default(0)
+  quarantinedPages Int             @default(0)
+  errorMessage     String?
+  startedAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  completedAt      DateTime?
+
+  @@unique([documentId, indexVersion])
+  @@map("ingestion_run")
+}
+
+// ---------- Phase 4: Matching & Immutable Snapshots ----------
+
+enum MatchStatus {
+  PASS
+  FAIL
+  NEEDS_VERIFICATION
+}
+
+model MatchSession {
+  id             String         @id @default(cuid())
+  ownerId        String
+  owner          User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  category       PolicyCategory
+  inputsJson     Json
+  catalogVersion String
+  weightsVersion String
+  budgetAssessed Boolean        @default(false)
+  isDemo         Boolean        @default(false)
+  expiresAt      DateTime
+  createdAt      DateTime       @default(now())
+
+  results        MatchResult[]
+
+  @@unique([ownerId, idempotencyKey])
+  @@index([ownerId, createdAt])
+  @@index([expiresAt])
+  @@map("match_session")
+}
+
+model MatchResult {
+  id                  String        @id @default(cuid())
+  matchSessionId      String
+  matchSession        MatchSession  @relation(fields: [matchSessionId], references: [id], onDelete: Cascade)
+  policyVersionId     String
+  policyVersion       PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Restrict)
+  policyVariantId     String
+  policyVariant       PolicyVariant @relation(fields: [policyVariantId], references: [id], onDelete: Restrict)
+  status              MatchStatus
+  rank                Int?
+  score               Float?
+  evidenceCoverage    Float
+  componentScoresJson Json
+  ruleChecksJson      Json
+  matchedPreferences  String[]
+  missingEvidence     String[]
+  drawbacks           String[]
+  createdAt           DateTime      @default(now())
+
+  @@unique([matchSessionId, policyVariantId])
+  @@index([matchSessionId, status, rank])
+  @@map("match_result")
+}
+
+// ---------- Phase 5: Persistent Bookmarks (Registered Users Only) ----------
+
+model Bookmark {
+  id              String        @id @default(cuid())
+  ownerId         String
+  owner           User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  policyVersionId String
+  policyVersion   PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Restrict)
+  policyVariantId String
+  policyVariant   PolicyVariant @relation(fields: [policyVariantId], references: [id], onDelete: Restrict)
+  createdAt       DateTime      @default(now())
+
+  @@unique([ownerId, policyVersionId, policyVariantId])
+  @@index([ownerId, createdAt])
+  @@map("bookmark")
+}

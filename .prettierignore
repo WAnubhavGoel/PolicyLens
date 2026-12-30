@@ -1,0 +1,9 @@
+.next/
+node_modules/
+src/generated/
+package-lock.json
+.agents/
+.continue/
+skills-lock.json
+AGENTS.md
+data/pdfs/

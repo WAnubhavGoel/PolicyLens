@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #fffdf7;
+  --surface: #ffffff;
+  --ink: #111111;
+  --muted: #4b5563;
+  --accent-yellow: #ffe066;
+  --accent-mint: #a7f3d0;
+  --accent-amber: #fde68a;
+  --accent-coral: #fecaca;
+  --accent-sky: #bae6fd;
+}
+
+@theme inline {
+  --color-background: var(--paper);
+  --color-surface: var(--surface);
+  --color-foreground: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent-yellow: var(--accent-yellow);
+  --color-accent-mint: var(--accent-mint);
+  --color-accent-amber: var(--accent-amber);
+  --color-accent-coral: var(--accent-coral);
+  --color-accent-sky: var(--accent-sky);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --shadow-brutal-sm: 2px 2px 0px var(--ink);
+  --shadow-brutal: 4px 4px 0px var(--ink);
+  --shadow-brutal-lg: 6px 6px 0px var(--ink);
+}
+
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Neobrutalist surface primitives shared across PolicyLens screens. */
+.brutal-card {
+  background-color: var(--surface);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0px var(--ink);
+}
+
+.brutal-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 2px solid var(--ink);
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.brutal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--ink);
+  padding: 0.625rem 1.125rem;
+  font-weight: 700;
+  box-shadow: 4px 4px 0px var(--ink);
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.brutal-button:hover {
+  transform: translate(1px, 1px);
+  box-shadow: 3px 3px 0px var(--ink);
+}
+
+.brutal-button:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0px 0px 0px var(--ink);
+}
+
+.brutal-button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
