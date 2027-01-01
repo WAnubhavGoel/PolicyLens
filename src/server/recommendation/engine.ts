@@ -363,7 +363,9 @@ function evaluateHealthVariant(
   // Check every insured member's age (proposer kept separate).
   const minAgeRule = findReviewedRule(variant, "min-entry-age-adult");
   const maxAgeRule = findReviewedRule(variant, "max-entry-age-adult");
-  if (variant.minEntryAge === null || variant.maxEntryAge === null) {
+  const minAge = variant.minEntryAge;
+  const maxAge = variant.maxEntryAge;
+  if (minAge === null || maxAge === null) {
     ruleChecks.push(
       makeCheck(
         "insured-entry-age",
@@ -372,10 +374,19 @@ function evaluateHealthVariant(
       ),
     );
   } else {
-    const outOfRange = input.members.filter(
-      (m) =>
-        m.ageYears < variant.minEntryAge! || m.ageYears > variant.maxEntryAge!,
-    );
+    let hasUnverifiedChildAge = false;
+    const outOfRange = input.members.filter((m) => {
+      if (m.relationship === "CHILD") {
+        if (m.ageYears > maxAge) {
+          return true;
+        }
+        if (m.ageYears < minAge) {
+          hasUnverifiedChildAge = true;
+        }
+        return false;
+      }
+      return m.ageYears < minAge || m.ageYears > maxAge;
+    });
     const evidence = {
       page: maxAgeRule?.evidencePage ?? minAgeRule?.evidencePage ?? 1,
       section:
@@ -383,13 +394,19 @@ function evaluateHealthVariant(
       documentId: maxAgeRule?.documentId ?? minAgeRule?.documentId ?? docId,
     };
 
+    if (hasUnverifiedChildAge) {
+      missingEvidence.push(
+        "Child minimum entry age not yet verified in reviewed PDF",
+      );
+    }
+
     if (outOfRange.length > 0) {
       const ages = outOfRange.map((m) => `${m.relationship} (${m.ageYears})`);
       ruleChecks.push(
         makeCheck(
           "insured-entry-age",
           "FAIL",
-          `Age outside ${variant.minEntryAge}–${variant.maxEntryAge} yrs for: ${ages.join(", ")}.`,
+          `Age outside ${minAge}–${maxAge} yrs for: ${ages.join(", ")}.`,
           evidence,
         ),
       );
@@ -398,7 +415,7 @@ function evaluateHealthVariant(
         makeCheck(
           "insured-entry-age",
           "PASS",
-          `All insured member ages fall within ${variant.minEntryAge}–${variant.maxEntryAge} yrs.`,
+          `All checked insured member ages fall within ${minAge}–${maxAge} yrs.`,
           evidence,
         ),
       );
@@ -435,7 +452,7 @@ function evaluateHealthVariant(
       variant,
       ruleKey: "no-single-private-ac-room-limit",
       dimension: "benefits",
-      weight: 45,
+      weight: 20,
       label: "No single private AC room-rent cap",
       isMandatory: input.mandatoryRequirements.includes("NO_ROOM_RENT_LIMIT"),
       ruleChecks,
@@ -447,6 +464,54 @@ function evaluateHealthVariant(
     if (found) {
       evidencedChecks += 1;
     }
+  }
+
+  if (input.wantUnlimitedRestore === "yes") {
+    requestedChecks += 1;
+    const found = scoreBooleanFeature({
+      variant,
+      ruleKey: "unlimited-restoration-base",
+      dimension: "restoration",
+      weight: 15,
+      label: "Unlimited restoration (base plan)",
+      isMandatory: false,
+      ruleChecks,
+      componentScores,
+      matchedPreferences,
+      missingEvidence,
+      drawbacks,
+    });
+    if (found) {
+      evidencedChecks += 1;
+    }
+  }
+
+  if (input.wantMaternityCover === "yes") {
+    requestedChecks += 1;
+    const found = scoreBooleanFeature({
+      variant,
+      ruleKey: "base-maternity-cover",
+      dimension: "maternity",
+      weight: 10,
+      label: "Maternity cover (base plan)",
+      isMandatory: false,
+      ruleChecks,
+      componentScores,
+      matchedPreferences,
+      missingEvidence,
+      drawbacks,
+    });
+    if (found) {
+      evidencedChecks += 1;
+    }
+  }
+
+  const seniorCopayRule = findReviewedRule(variant, "no-senior-entry-copay");
+  if (
+    seniorCopayRule?.valueBoolean === false &&
+    input.members.some((m) => m.ageYears >= 61)
+  ) {
+    drawbacks.push("10% mandatory co-payment applies for entry age 61+");
   }
 
   if (input.maxWaitingMonths !== null) {

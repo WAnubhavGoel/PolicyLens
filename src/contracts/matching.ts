@@ -200,6 +200,8 @@ export const healthMatchInputSchema = z.object({
   preferredCoverInr: z.number().int().positive(),
   maxWaitingMonths: z.number().int().min(0).max(120).nullable().default(null),
   wantNoRoomRentLimit: triStateSchema,
+  wantUnlimitedRestore: triStateSchema,
+  wantMaternityCover: triStateSchema,
   mandatoryRequirements: z
     .array(z.enum(["NO_ROOM_RENT_LIMIT", "MAX_WAITING_MONTHS"]))
     .default([]),

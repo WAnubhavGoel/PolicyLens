@@ -21,6 +21,7 @@ export function PolicyChat({
   matchId,
   existingVariantId,
   hasSession,
+  hasWinner = true,
   canCompare = false,
   initialConversationId = null,
   initialMessages = [],
@@ -28,6 +29,7 @@ export function PolicyChat({
   matchId?: string;
   existingVariantId?: string;
   hasSession: boolean;
+  hasWinner?: boolean;
   canCompare?: boolean;
   initialConversationId?: string | null;
   initialMessages?: ChatHistoryItem[];
@@ -135,7 +137,7 @@ export function PolicyChat({
   const quickPrompts = matchId
     ? [
         ...(canCompare ? ["Compare these plans"] : []),
-        "Why did #1 rank first?",
+        ...(hasWinner ? ["Why did #1 rank first?"] : []),
         "What is a deductible?",
       ]
     : ["What is a waiting period?", "What is a deductible?"];
@@ -225,7 +227,11 @@ export function PolicyChat({
             type="text"
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="Ask a question about these policies — compare, claims, terms, or why one ranked #1..."
+            placeholder={
+              matchId && !hasWinner
+                ? "Ask a general insurance question (e.g. what is a deductible?)..."
+                : "Ask a question about these policies — compare, claims, terms, or why one ranked #1..."
+            }
             className="flex-1 bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted"
           />
           <button

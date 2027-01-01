@@ -16,7 +16,9 @@ function categoryLabel(category: string): string {
 
 function dimensionLabel(dimension: string): string {
   if (dimension === "cover_fit") return "Cover fit";
-  if (dimension === "benefits") return "Room-rent & benefits";
+  if (dimension === "benefits") return "Room-rent cap";
+  if (dimension === "restoration") return "Unlimited restoration";
+  if (dimension === "maternity") return "Maternity cover";
   if (dimension === "waiting") return "Waiting period";
   if (dimension === "duration_fit") return "Policy duration";
   if (dimension === "payout_features") return "Payout options";
@@ -97,6 +99,23 @@ async function MatchSnapshotBody({
           <p className="mt-1 text-sm leading-6">
             {snapshot.zeroMatchExplanation}
           </p>
+          {snapshot.results.length > 0 && (
+            <ul className="mt-4 flex flex-col gap-2 border-t border-foreground/20 pt-3 text-xs leading-5">
+              {snapshot.results.map((item) => {
+                const reasons = item.ruleChecks
+                  .filter((check) => check.status !== "PASS")
+                  .map((check) => check.reason);
+                return (
+                  <li key={item.id}>
+                    <span className="font-bold">{item.productName}:</span>{" "}
+                    {reasons.length > 0
+                      ? reasons.join(" · ")
+                      : "Did not meet all required rules."}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       )}
 
@@ -230,6 +249,7 @@ async function MatchSnapshotBody({
         <PolicyChat
           matchId={snapshot.id}
           hasSession={true}
+          hasWinner={shortlisted.length >= 1}
           canCompare={shortlisted.length >= 2}
           initialConversationId={chatHistory.conversationId}
           initialMessages={chatHistory.messages}

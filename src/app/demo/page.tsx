@@ -1,22 +1,76 @@
 import Link from "next/link";
 
+function CategoryIcon({ category }: { category: string }) {
+  if (category === "TERM_LIFE") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-6 w-6"
+        aria-hidden="true"
+      >
+        <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z" />
+        <path d="M9.5 12l1.8 1.8 3.4-3.6" />
+      </svg>
+    );
+  }
+
+  if (category === "MOTOR") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-6 w-6"
+        aria-hidden="true"
+      >
+        <path d="M4 13l1.6-4.5A2 2 0 0 1 7.5 7h9a2 2 0 0 1 1.9 1.5L20 13" />
+        <path d="M3 13h18v4a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H6v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4z" />
+        <circle cx="7.5" cy="14.5" r="0.75" />
+        <circle cx="16.5" cy="14.5" r="0.75" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-6 w-6"
+      aria-hidden="true"
+    >
+      <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
+      <path d="M12 9.5v4" />
+      <path d="M10 11.5h4" />
+    </svg>
+  );
+}
+
 const DEMO_OPTIONS = [
   {
     category: "HEALTH",
     title: "Health Insurance",
-    sample: "Family floater · Self (34), Spouse (32), Parent (55) · ₹10L cover",
     accent: "bg-accent-mint",
   },
   {
     category: "TERM_LIFE",
     title: "Term Life Insurance",
-    sample: "Individual · Age 32 · ₹1 Crore cover · 30-year duration",
     accent: "bg-accent-yellow",
   },
   {
     category: "MOTOR",
     title: "Motor Insurance",
-    sample: "Comprehensive · 3-year-old private car · ₹8L IDV · Zero-dep",
     accent: "bg-accent-sky",
   },
 ];
@@ -41,14 +95,15 @@ export default function DemoPage() {
           <Link
             key={option.category}
             href={`/questionnaire?category=${option.category}&demo=true`}
-            className="brutal-card flex flex-col gap-3 p-6 transition-transform hover:-translate-y-0.5"
+            className="brutal-card flex flex-col gap-4 p-6 transition-transform hover:-translate-y-0.5"
           >
             <span
-              className={`h-3 w-12 rounded-full border border-foreground ${option.accent}`}
-            />
+              className={`flex h-12 w-12 items-center justify-center rounded-xl border-2 border-foreground shadow-[2px_2px_0px_#141414] ${option.accent}`}
+            >
+              <CategoryIcon category={option.category} />
+            </span>
             <h2 className="text-xl font-black">{option.title}</h2>
-            <p className="text-sm leading-6 text-muted">{option.sample}</p>
-            <span className="mt-auto pt-3 text-sm font-bold underline">
+            <span className="mt-auto pt-2 text-sm font-bold underline">
               Try {option.title.replace(" Insurance", "")} →
             </span>
           </Link>

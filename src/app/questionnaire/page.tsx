@@ -47,6 +47,8 @@ function getDemoInput(category: PolicyCategory): MatchInput {
     preferredCoverInr: 1000000,
     maxWaitingMonths: 24,
     wantNoRoomRentLimit: "yes",
+    wantUnlimitedRestore: "yes",
+    wantMaternityCover: "yes",
     mandatoryRequirements: ["NO_ROOM_RENT_LIMIT"],
     budgetInr: 25000,
     notes: "",
@@ -111,9 +113,10 @@ async function QuestionnaireBody({
       </header>
 
       <QuestionnaireForm
+        key={params.fromMatchId ?? `${activeCategory}-${isDemo}`}
         initialCategory={activeCategory}
         initialInput={initialInput}
-        isDemo={isDemo}
+        isDemo={previousSnapshot?.isDemo ?? isDemo}
         hasSession={session !== null}
       />
     </div>
