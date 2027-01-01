@@ -16,6 +16,7 @@
 /.github/
 /data/
 /docs/
+/AGENTS.md
 
 # testing outputs
 /coverage
