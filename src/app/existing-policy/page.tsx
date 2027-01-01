@@ -4,6 +4,7 @@ import { PolicyChat } from "@/components/policy-chat";
 import { getServerSession } from "@/server/http/session";
 import { isDatabaseConfigured } from "@/server/lib/config";
 import { getPrisma } from "@/server/lib/db";
+import { loadLatestConversation } from "@/server/rag/search";
 
 async function ExistingPolicyBody({
   searchParams,
@@ -44,6 +45,14 @@ async function ExistingPolicyBody({
     versions.find((item) => item.id === params.versionId) ??
     versions[0] ??
     null;
+  const selectedVariantId = selected?.variants[0]?.id ?? null;
+  const chatHistory =
+    session && selectedVariantId
+      ? await loadLatestConversation({
+          ownerId: session.userId,
+          existingVariantId: selectedVariantId,
+        })
+      : { conversationId: null, messages: [] };
 
   return (
     <div className="flex flex-col gap-6">
@@ -96,10 +105,13 @@ async function ExistingPolicyBody({
             </div>
           </div>
 
-          {selected.variants[0] && (
+          {selectedVariantId && (
             <PolicyChat
-              existingVariantId={selected.variants[0].id}
+              key={selectedVariantId}
+              existingVariantId={selectedVariantId}
               hasSession={session !== null}
+              initialConversationId={chatHistory.conversationId}
+              initialMessages={chatHistory.messages}
             />
           )}
         </section>

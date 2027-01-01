@@ -2,17 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { ChatCitationDto } from "@/contracts/chat";
+import type { ChatHistoryItem } from "@/contracts/chat";
 import { authClient } from "@/lib/auth-client";
-
-type ChatEntry = {
-  id: string;
-  role: "USER" | "ASSISTANT";
-  text: string;
-  specialists: string[];
-  action: string | null;
-  citations: ChatCitationDto[];
-};
 
 function specialistLabel(name: string): string {
   if (name === "COMPARISON") return "Comparison";
@@ -30,13 +21,21 @@ export function PolicyChat({
   matchId,
   existingVariantId,
   hasSession,
+  canCompare = false,
+  initialConversationId = null,
+  initialMessages = [],
 }: {
   matchId?: string;
   existingVariantId?: string;
   hasSession: boolean;
+  canCompare?: boolean;
+  initialConversationId?: string | null;
+  initialMessages?: ChatHistoryItem[];
 }) {
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(
+    initialConversationId,
+  );
+  const [messages, setMessages] = useState<ChatHistoryItem[]>(initialMessages);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,10 +69,9 @@ export function PolicyChat({
     return data.conversation.id;
   }
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const question = input.trim();
-    if (question.length < 2) return;
+  async function sendQuestion(rawQuestion: string) {
+    const question = rawQuestion.trim();
+    if (question.length < 2 || loading) return;
 
     setLoading(true);
     setError(null);
@@ -128,6 +126,19 @@ export function PolicyChat({
     setInput("");
     setLoading(false);
   }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await sendQuestion(input);
+  }
+
+  const quickPrompts = matchId
+    ? [
+        ...(canCompare ? ["Compare these plans"] : []),
+        "Why did #1 rank first?",
+        "What is a deductible?",
+      ]
+    : ["What is a waiting period?", "What is a deductible?"];
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
@@ -186,6 +197,22 @@ export function PolicyChat({
         <p className="rounded-lg border-2 border-foreground bg-accent-coral px-3 py-2 text-xs font-semibold">
           {error}
         </p>
+      )}
+
+      {messages.length === 0 && quickPrompts.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              disabled={loading}
+              onClick={() => sendQuestion(prompt)}
+              className="rounded-full border-2 border-foreground bg-surface px-3.5 py-1.5 text-xs font-bold shadow-[2px_2px_0px_#141414] transition-transform hover:-translate-y-0.5 disabled:opacity-50"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
       )}
 
       <div className="sticky bottom-4 z-10 rounded-xl border-2 border-foreground bg-surface p-2 shadow-[4px_4px_0px_#141414]">

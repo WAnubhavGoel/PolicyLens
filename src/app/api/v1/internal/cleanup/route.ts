@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { connection } from "next/server";
+import { errorResponse } from "@/server/http/errors";
 import { runGuestAndQuotaCleanup } from "@/server/identity/cleanup";
 import { getCleanupSecret, isDatabaseConfigured } from "@/server/lib/config";
 
@@ -21,27 +22,23 @@ export async function POST(request: Request) {
   const expectedSecret = getCleanupSecret();
 
   if (!expectedSecret || !isDatabaseConfigured()) {
-    return Response.json(
-      {
-        code: "CLEANUP_NOT_CONFIGURED",
-        message: "Set CLEANUP_SECRET and DATABASE_URL in .env to run cleanup.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "CLEANUP_NOT_CONFIGURED",
+      message: "Set CLEANUP_SECRET and DATABASE_URL in .env to run cleanup.",
+      requestId,
+    });
   }
 
   const providedSecret = request.headers.get("x-cleanup-secret") ?? "";
 
   if (!secretsMatch(providedSecret, expectedSecret)) {
-    return Response.json(
-      {
-        code: "UNAUTHORIZED",
-        message: "Invalid cleanup secret.",
-        requestId,
-      },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Invalid cleanup secret.",
+      requestId,
+    });
   }
 
   const counts = await runGuestAndQuotaCleanup(100);

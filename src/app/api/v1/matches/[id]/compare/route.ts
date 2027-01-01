@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { z } from "zod";
-import { getSessionFromHeaders } from "@/server/http/session";
-import { isDatabaseConfigured } from "@/server/lib/config";
+import { errorResponse } from "@/server/http/errors";
+import {
+  getSessionFromHeaders,
+  isSameOriginRequest,
+} from "@/server/http/session";
+import { isAuthConfigured } from "@/server/lib/config";
 import { getOwnedMatchSnapshot } from "@/server/recommendation/matches";
 
 const compareBodySchema = z.object({
@@ -17,62 +21,65 @@ export async function POST(
 
   const requestId = randomUUID();
 
-  if (!isDatabaseConfigured()) {
-    return Response.json(
-      {
-        code: "DB_NOT_CONFIGURED",
-        message: "Add DATABASE_URL to .env.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+  if (!isSameOriginRequest(request)) {
+    return errorResponse({
+      status: 403,
+      code: "FORBIDDEN_ORIGIN",
+      message: "Cross-origin requests are not allowed.",
+      requestId,
+    });
+  }
+
+  if (!isAuthConfigured()) {
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
 
   if (!session) {
-    return Response.json(
-      {
-        code: "UNAUTHORIZED",
-        message: "Start a guest session or sign in.",
-        requestId,
-      },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Start a session or sign in.",
+      requestId,
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json(
-      { code: "INVALID_INPUT", message: "Invalid JSON body.", requestId },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Invalid JSON body.",
+      requestId,
+    });
   }
 
   const parsed = compareBodySchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "Select 2 or 3 distinct variants to compare.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Select 2 or 3 distinct variants to compare.",
+      requestId,
+    });
   }
 
   const uniqueIds = new Set(parsed.data.variantIds);
   if (uniqueIds.size !== parsed.data.variantIds.length) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "Duplicate variant IDs are not allowed.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Duplicate variant IDs are not allowed.",
+      requestId,
+    });
   }
 
   const { id } = await ctx.params;
@@ -82,10 +89,12 @@ export async function POST(
   });
 
   if (!snapshot) {
-    return Response.json(
-      { code: "NOT_FOUND", message: "Match snapshot not found.", requestId },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Match snapshot not found.",
+      requestId,
+    });
   }
 
   const selected = parsed.data.variantIds.map((variantId) =>
@@ -93,14 +102,12 @@ export async function POST(
   );
 
   if (selected.some((item) => item === undefined)) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "One or more variants do not belong to this match snapshot.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "One or more variants do not belong to this match snapshot.",
+      requestId,
+    });
   }
 
   const items = selected.filter((item) => item !== undefined);

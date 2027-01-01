@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { submitMatchRequestSchema } from "@/contracts/matching";
+import { errorResponse } from "@/server/http/errors";
 import { consumeQuota, getClientIpHash } from "@/server/http/quota";
 import {
   getSessionFromHeaders,
   isSameOriginRequest,
 } from "@/server/http/session";
-import { isDatabaseConfigured } from "@/server/lib/config";
+import { isAuthConfigured } from "@/server/lib/config";
 import { createMatchSnapshot } from "@/server/recommendation/matches";
 
 export async function POST(request: Request) {
@@ -15,67 +16,57 @@ export async function POST(request: Request) {
   const requestId = randomUUID();
 
   if (!isSameOriginRequest(request)) {
-    return Response.json(
-      {
-        code: "FORBIDDEN_ORIGIN",
-        message: "Cross-origin requests are not allowed.",
-        requestId,
-      },
-      { status: 403, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 403,
+      code: "FORBIDDEN_ORIGIN",
+      message: "Cross-origin requests are not allowed.",
+      requestId,
+    });
   }
 
-  if (!isDatabaseConfigured()) {
-    return Response.json(
-      {
-        code: "DB_NOT_CONFIGURED",
-        message: "Add DATABASE_URL to .env to run policy matching.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+  if (!isAuthConfigured()) {
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
 
   if (!session) {
-    return Response.json(
-      {
-        code: "UNAUTHORIZED",
-        message: "Start a guest session or sign in before submitting.",
-        requestId,
-      },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Start a session or sign in before submitting.",
+      requestId,
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "Invalid JSON body.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Invalid JSON body.",
+      requestId,
+    });
   }
 
   const parsed = submitMatchRequestSchema.safeParse(body);
 
   if (!parsed.success) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: parsed.error.issues
-          .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-          .join("; "),
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: parsed.error.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("; "),
+      requestId,
+    });
   }
 
   const dayKey = new Date().toISOString().slice(0, 10);
@@ -88,14 +79,14 @@ export async function POST(request: Request) {
   });
 
   if (!userQuota.allowed) {
-    return Response.json(
-      {
-        code: "QUOTA_EXCEEDED",
-        message: "Daily screening quota reached for this session.",
-        requestId,
-      },
-      { status: 429, headers: { "Cache-Control": "no-store" } },
-    );
+    const retryAfter = (userQuota.expiresAt.getTime() - Date.now()) / 1000;
+    return errorResponse({
+      status: 429,
+      code: "QUOTA_EXCEEDED",
+      message: "Daily screening quota reached for this session.",
+      requestId,
+      retryAfterSeconds: retryAfter,
+    });
   }
 
   const ipQuota = await consumeQuota({
@@ -105,14 +96,14 @@ export async function POST(request: Request) {
   });
 
   if (!ipQuota.allowed) {
-    return Response.json(
-      {
-        code: "QUOTA_EXCEEDED",
-        message: "Daily screening quota reached for this network.",
-        requestId,
-      },
-      { status: 429, headers: { "Cache-Control": "no-store" } },
-    );
+    const retryAfter = (ipQuota.expiresAt.getTime() - Date.now()) / 1000;
+    return errorResponse({
+      status: 429,
+      code: "QUOTA_EXCEEDED",
+      message: "Daily screening quota reached for this network.",
+      requestId,
+      retryAfterSeconds: retryAfter,
+    });
   }
 
   const { snapshot, replayed } = await createMatchSnapshot({
@@ -131,7 +122,12 @@ export async function POST(request: Request) {
     },
     {
       status: replayed ? 200 : 201,
-      headers: { "Cache-Control": "no-store" },
+      headers: replayed
+        ? { "Cache-Control": "no-store" }
+        : {
+            "Cache-Control": "no-store",
+            Location: `/api/v1/matches/${snapshot.id}`,
+          },
     },
   );
 }

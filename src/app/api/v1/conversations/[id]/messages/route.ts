@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { sendMessageSchema } from "@/contracts/chat";
+import { errorResponse } from "@/server/http/errors";
 import { consumeQuota, getClientIpHash } from "@/server/http/quota";
 import {
   getSessionFromHeaders,
@@ -20,22 +21,22 @@ export async function GET(
   const requestId = randomUUID();
 
   if (!isAuthConfigured()) {
-    return Response.json(
-      {
-        code: "AUTH_NOT_CONFIGURED",
-        message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
   if (!session) {
-    return Response.json(
-      { code: "UNAUTHORIZED", message: "Sign in required.", requestId },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Sign in required.",
+      requestId,
+    });
   }
 
   const { id } = await ctx.params;
@@ -51,16 +52,32 @@ export async function GET(
   });
 
   if (!ownedConversation) {
-    return Response.json(
-      { code: "NOT_FOUND", message: "Conversation not found.", requestId },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Conversation not found.",
+      requestId,
+    });
   }
 
-  const limitRaw = Number(new URL(request.url).searchParams.get("limit") ?? 30);
-  const limit = Number.isInteger(limitRaw)
-    ? Math.min(Math.max(limitRaw, 1), 100)
-    : 30;
+  const limitParam = new URL(request.url).searchParams.get("limit");
+  let limit = 30;
+  if (limitParam !== null) {
+    const parsedLimit = Number(limitParam);
+    if (
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 100
+    ) {
+      return errorResponse({
+        status: 400,
+        code: "INVALID_QUERY",
+        message: "Query parameter limit must be an integer between 1 and 100.",
+        requestId,
+      });
+    }
+    limit = parsedLimit;
+  }
 
   const messages = await prisma.chatMessage.findMany({
     where: { conversationId: id },
@@ -95,51 +112,53 @@ export async function POST(
   const requestId = randomUUID();
 
   if (!isSameOriginRequest(request)) {
-    return Response.json(
-      { code: "FORBIDDEN_ORIGIN", message: "Cross-origin blocked.", requestId },
-      { status: 403, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 403,
+      code: "FORBIDDEN_ORIGIN",
+      message: "Cross-origin blocked.",
+      requestId,
+    });
   }
 
   if (!isAuthConfigured()) {
-    return Response.json(
-      {
-        code: "AUTH_NOT_CONFIGURED",
-        message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
   if (!session) {
-    return Response.json(
-      { code: "UNAUTHORIZED", message: "Sign in required.", requestId },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Sign in required.",
+      requestId,
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json(
-      { code: "INVALID_INPUT", message: "Invalid JSON body.", requestId },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Invalid JSON body.",
+      requestId,
+    });
   }
 
   const parsed = sendMessageSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: parsed.error.issues.map((i) => i.message).join("; "),
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: parsed.error.issues.map((i) => i.message).join("; "),
+      requestId,
+    });
   }
 
   const { id } = await ctx.params;
@@ -150,10 +169,12 @@ export async function POST(
   });
 
   if (!scope) {
-    return Response.json(
-      { code: "NOT_FOUND", message: "Conversation not found.", requestId },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Conversation not found.",
+      requestId,
+    });
   }
 
   const prisma = getPrisma();
@@ -164,13 +185,23 @@ export async function POST(
         clientMessageId: `assistant:${parsed.data.clientMessageId}`,
       },
     },
-    include: { citations: true },
+    include: {
+      citations: true,
+      runs: { select: { route: true }, take: 1 },
+    },
   });
 
   if (existingAssistant) {
+    const replaySpecialists = existingAssistant.runs[0]?.route
+      ? existingAssistant.runs[0].route
+          .split("+")
+          .filter((name) => name.length > 0)
+      : [];
     return Response.json(
       {
         action: existingAssistant.action,
+        specialist: replaySpecialists[0] ?? existingAssistant.action,
+        specialists: replaySpecialists,
         text: existingAssistant.text,
         claims: existingAssistant.citations.map((c) => ({
           text: c.claimText,
@@ -194,14 +225,14 @@ export async function POST(
   });
 
   if (!userQuota.allowed) {
-    return Response.json(
-      {
-        code: "QUOTA_EXCEEDED",
-        message: "Daily chat quota reached for this session.",
-        requestId,
-      },
-      { status: 429, headers: { "Cache-Control": "no-store" } },
-    );
+    const retryAfter = (userQuota.expiresAt.getTime() - Date.now()) / 1000;
+    return errorResponse({
+      status: 429,
+      code: "QUOTA_EXCEEDED",
+      message: "Daily chat quota reached for this session.",
+      requestId,
+      retryAfterSeconds: retryAfter,
+    });
   }
 
   const ipQuota = await consumeQuota({
@@ -211,14 +242,14 @@ export async function POST(
   });
 
   if (!ipQuota.allowed) {
-    return Response.json(
-      {
-        code: "QUOTA_EXCEEDED",
-        message: "Daily chat quota reached for this network.",
-        requestId,
-      },
-      { status: 429, headers: { "Cache-Control": "no-store" } },
-    );
+    const retryAfter = (ipQuota.expiresAt.getTime() - Date.now()) / 1000;
+    return errorResponse({
+      status: 429,
+      code: "QUOTA_EXCEEDED",
+      message: "Daily chat quota reached for this network.",
+      requestId,
+      retryAfterSeconds: retryAfter,
+    });
   }
 
   const startedAt = Date.now();
@@ -304,7 +335,10 @@ export async function POST(
     },
     {
       status: answer.errorCode === "PROVIDER_ERROR" ? 503 : 200,
-      headers: { "Cache-Control": "no-store" },
+      headers:
+        answer.errorCode === "PROVIDER_ERROR"
+          ? { "Cache-Control": "no-store", "Retry-After": "10" }
+          : { "Cache-Control": "no-store" },
     },
   );
 }

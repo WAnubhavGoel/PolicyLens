@@ -1,5 +1,5 @@
 import "server-only";
-import type { RetrievalMode } from "@/contracts/chat";
+import type { ChatHistoryItem, RetrievalMode } from "@/contracts/chat";
 import type { DocumentType } from "@/generated/prisma/client";
 import { getPrisma } from "@/server/lib/db";
 import { embedQueryForIndex, formatVectorForPg } from "@/server/rag/embed";
@@ -67,10 +67,23 @@ export async function resolvePermittedScope(args: {
   if (conversation.existingVariantId) {
     variantIds = [conversation.existingVariantId];
   } else if (conversation.matchSessionId) {
-    const savedResults = await prisma.matchResult.findMany({
-      where: { matchSessionId: conversation.matchSessionId },
+    const passingResults = await prisma.matchResult.findMany({
+      where: {
+        matchSessionId: conversation.matchSessionId,
+        status: "PASS",
+        rank: { not: null },
+      },
+      orderBy: { rank: "asc" },
       select: { policyVariantId: true },
     });
+    const savedResults =
+      passingResults.length > 0
+        ? passingResults
+        : await prisma.matchResult.findMany({
+            where: { matchSessionId: conversation.matchSessionId },
+            orderBy: [{ status: "asc" }, { rank: "asc" }],
+            select: { policyVariantId: true },
+          });
     const allowedSet = new Set(
       savedResults.map((item) => item.policyVariantId),
     );
@@ -111,15 +124,22 @@ export async function resolvePermittedScope(args: {
     },
   });
 
-  const policies: PermittedPolicy[] = variants.map((variant) => ({
-    variantId: variant.id,
-    insurerName: variant.policyVersion.product.insurer.name,
-    insurerWebsiteUrl: variant.policyVersion.product.insurer.websiteUrl,
-    productName: variant.policyVersion.product.name,
-    variantName: variant.name,
-    documents: variant.policyVersion.documents,
-    documentIds: variant.policyVersion.documents.map((doc) => doc.id),
-  }));
+  const byVariant = new Map(variants.map((variant) => [variant.id, variant]));
+  const policies: PermittedPolicy[] = variantIds.flatMap((id) => {
+    const variant = byVariant.get(id);
+    if (!variant) return [];
+    return [
+      {
+        variantId: variant.id,
+        insurerName: variant.policyVersion.product.insurer.name,
+        insurerWebsiteUrl: variant.policyVersion.product.insurer.websiteUrl,
+        productName: variant.policyVersion.product.name,
+        variantName: variant.name,
+        documents: variant.policyVersion.documents,
+        documentIds: variant.policyVersion.documents.map((doc) => doc.id),
+      },
+    ];
+  });
 
   return {
     conversationId: conversation.id,
@@ -161,14 +181,17 @@ export async function searchScopedChunks(args: {
   mode: RetrievalMode;
   variantIds?: string[];
   documentTypes?: DocumentType[];
+  maxChunksPerPolicy?: number;
 }): Promise<{ chunks: RetrievedChunk[]; indexVersion: string | null }> {
   const prisma = getPrisma();
   const activeIndex = await resolveActiveIndex();
+  const maxChunks = args.maxChunksPerPolicy ?? MAX_CHUNKS_PER_POLICY;
 
+  const requestedVariantIds = args.variantIds;
   const allowedPolicies =
-    args.variantIds && args.variantIds.length > 0
+    requestedVariantIds && requestedVariantIds.length > 0
       ? args.scope.policies.filter((policy) =>
-          args.variantIds!.includes(policy.variantId),
+          requestedVariantIds.includes(policy.variantId),
         )
       : args.scope.policies;
 
@@ -190,10 +213,12 @@ export async function searchScopedChunks(args: {
   const clauseIds = extractClauseIds(args.query);
   const collected: RetrievedChunk[] = [];
 
+  const requestedDocTypes = args.documentTypes;
+
   for (const policy of allowedPolicies) {
-    const allowedDocIds = args.documentTypes
+    const allowedDocIds = requestedDocTypes
       ? policy.documents
-          .filter((doc) => args.documentTypes!.includes(doc.docType))
+          .filter((doc) => requestedDocTypes.includes(doc.docType))
           .map((doc) => doc.id)
       : policy.documentIds;
 
@@ -335,7 +360,7 @@ export async function searchScopedChunks(args: {
 
     const topForPolicy = Array.from(fused.values())
       .sort((a, b) => b.rrfScore - a.rrfScore)
-      .slice(0, MAX_CHUNKS_PER_POLICY);
+      .slice(0, maxChunks);
 
     collected.push(...topForPolicy);
   }
@@ -343,5 +368,53 @@ export async function searchScopedChunks(args: {
   return {
     chunks: collected,
     indexVersion: activeIndex.indexVersion,
+  };
+}
+
+export async function loadLatestConversation(args: {
+  ownerId: string;
+  matchSessionId?: string;
+  existingVariantId?: string;
+}): Promise<{ conversationId: string | null; messages: ChatHistoryItem[] }> {
+  const prisma = getPrisma();
+
+  const conversation = await prisma.conversation.findFirst({
+    where: {
+      ownerId: args.ownerId,
+      expiresAt: { gt: new Date() },
+      ...(args.matchSessionId
+        ? { matchSessionId: args.matchSessionId }
+        : { existingVariantId: args.existingVariantId }),
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      messages: {
+        orderBy: { createdAt: "asc" },
+        take: 40,
+        include: {
+          citations: true,
+          runs: { select: { route: true }, take: 1 },
+        },
+      },
+    },
+  });
+
+  if (!conversation) {
+    return { conversationId: null, messages: [] };
+  }
+
+  return {
+    conversationId: conversation.id,
+    messages: conversation.messages.map((msg) => ({
+      id: msg.id,
+      role: msg.role,
+      text: msg.text,
+      specialists: msg.runs[0]?.route
+        ? msg.runs[0].route.split("+").filter((name) => name.length > 0)
+        : [],
+      action: msg.action,
+      citations: msg.citations,
+    })),
   };
 }

@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { policyCategorySchema } from "@/contracts/catalog";
 import { getPublicCatalog } from "@/server/catalog/queries";
+import { errorResponse } from "@/server/http/errors";
 
 const querySchema = z.object({
   category: policyCategorySchema.optional(),
@@ -14,7 +15,8 @@ export async function GET(request: Request) {
 
   const requestId = randomUUID();
   const url = new URL(request.url);
-  const rawCategory = url.searchParams.get("category") ?? undefined;
+  const rawCategory =
+    url.searchParams.get("category")?.toUpperCase() ?? undefined;
   const rawJourney = url.searchParams.get("journey") ?? undefined;
 
   const parsed = querySchema.safeParse({
@@ -23,15 +25,12 @@ export async function GET(request: Request) {
   });
 
   if (!parsed.success) {
-    return Response.json(
-      {
-        code: "INVALID_QUERY",
-        message:
-          "Use category=HEALTH|TERM_LIFE|MOTOR and journey=find|existing.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_QUERY",
+      message: "Use category=HEALTH|TERM_LIFE|MOTOR and journey=find|existing.",
+      requestId,
+    });
   }
 
   const catalog = await getPublicCatalog({
@@ -40,14 +39,12 @@ export async function GET(request: Request) {
   });
 
   if (!catalog) {
-    return Response.json(
-      {
-        code: "DB_NOT_CONFIGURED",
-        message: "Add DATABASE_URL to .env to load the catalog.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "DB_NOT_CONFIGURED",
+      message: "Add DATABASE_URL to .env to load the catalog.",
+      requestId,
+    });
   }
 
   return Response.json(

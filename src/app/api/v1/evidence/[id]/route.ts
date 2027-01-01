@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { getEvidenceDetail } from "@/server/catalog/evidence";
+import { errorResponse } from "@/server/http/errors";
 import { isDatabaseConfigured } from "@/server/lib/config";
 
 export async function GET(
@@ -12,30 +13,40 @@ export async function GET(
   const requestId = randomUUID();
 
   if (!isDatabaseConfigured()) {
-    return Response.json(
-      {
-        code: "DB_NOT_CONFIGURED",
-        message: "Add DATABASE_URL to .env to inspect evidence.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "DB_NOT_CONFIGURED",
+      message: "Add DATABASE_URL to .env to inspect evidence.",
+      requestId,
+    });
   }
 
   const { id } = await ctx.params;
   const pageRaw = new URL(request.url).searchParams.get("page");
-  const requestedPage =
-    pageRaw !== null && Number.isInteger(Number(pageRaw)) && Number(pageRaw) > 0
-      ? Number(pageRaw)
-      : null;
+  let requestedPage: number | null = null;
+
+  if (pageRaw !== null) {
+    const parsedPage = Number(pageRaw);
+    if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+      return errorResponse({
+        status: 400,
+        code: "INVALID_QUERY",
+        message: "Query parameter page must be a positive integer.",
+        requestId,
+      });
+    }
+    requestedPage = parsedPage;
+  }
 
   const evidence = await getEvidenceDetail(id, requestedPage);
 
   if (!evidence) {
-    return Response.json(
-      { code: "NOT_FOUND", message: "Evidence not found.", requestId },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Evidence not found.",
+      requestId,
+    });
   }
 
   return Response.json(

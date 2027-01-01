@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { createConversationSchema } from "@/contracts/chat";
+import { errorResponse } from "@/server/http/errors";
 import {
   getSessionFromHeaders,
   isSameOriginRequest,
@@ -17,56 +18,54 @@ export async function POST(request: Request) {
   const requestId = randomUUID();
 
   if (!isSameOriginRequest(request)) {
-    return Response.json(
-      { code: "FORBIDDEN_ORIGIN", message: "Cross-origin blocked.", requestId },
-      { status: 403, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 403,
+      code: "FORBIDDEN_ORIGIN",
+      message: "Cross-origin blocked.",
+      requestId,
+    });
   }
 
   if (!isAuthConfigured()) {
-    return Response.json(
-      {
-        code: "AUTH_NOT_CONFIGURED",
-        message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
 
   if (!session) {
-    return Response.json(
-      {
-        code: "UNAUTHORIZED",
-        message: "Start a guest session or sign in to chat.",
-        requestId,
-      },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Start a session or sign in to chat.",
+      requestId,
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json(
-      { code: "INVALID_INPUT", message: "Invalid JSON body.", requestId },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Invalid JSON body.",
+      requestId,
+    });
   }
 
   const parsed = createConversationSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "Provide exactly one of matchId or existingVariantId.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Provide exactly one of matchId or existingVariantId.",
+      requestId,
+    });
   }
 
   const prisma = getPrisma();
@@ -82,10 +81,12 @@ export async function POST(request: Request) {
     });
 
     if (!ownedMatch) {
-      return Response.json(
-        { code: "NOT_FOUND", message: "Match snapshot not found.", requestId },
-        { status: 404, headers: { "Cache-Control": "no-store" } },
-      );
+      return errorResponse({
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Match snapshot not found.",
+        requestId,
+      });
     }
   }
 
@@ -99,14 +100,12 @@ export async function POST(request: Request) {
     });
 
     if (!reviewedVariant) {
-      return Response.json(
-        {
-          code: "NOT_FOUND",
-          message: "Supported reviewed policy variant not found.",
-          requestId,
-        },
-        { status: 404, headers: { "Cache-Control": "no-store" } },
-      );
+      return errorResponse({
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Supported reviewed policy variant not found.",
+        requestId,
+      });
     }
   }
 
@@ -139,6 +138,12 @@ export async function POST(request: Request) {
       },
       requestId,
     },
-    { status: 201, headers: { "Cache-Control": "no-store" } },
+    {
+      status: 201,
+      headers: {
+        "Cache-Control": "no-store",
+        Location: `/api/v1/conversations/${conversation.id}/messages`,
+      },
+    },
   );
 }

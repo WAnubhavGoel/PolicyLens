@@ -169,9 +169,10 @@ export async function runAdvisorSpecialist(args: {
   targetVariantIds: string[];
   query: string;
 }): Promise<SpecialistOutput> {
-  const wantsRanking = /rank|first|score|best|top|suits|better|recommend/i.test(
-    args.query,
-  );
+  const wantsRanking =
+    /rank|first|score|best|top|suits|better|recommend|compare|which/i.test(
+      args.query,
+    );
 
   if (args.scope.matchSessionId && wantsRanking) {
     const snapshot = await getOwnedMatchSnapshot({
@@ -236,12 +237,18 @@ export async function runAdvisorSpecialist(args: {
     }
   }
 
+  const wantsOverview =
+    /tell me more|more about|in detail|summari[sz]e|overview|all details|explain this/i.test(
+      args.query,
+    );
+
   const retrieval = await searchScopedChunks({
     scope: args.scope,
     query: args.query,
     mode: "rrf",
     variantIds: args.targetVariantIds,
     documentTypes: ["WORDING", "PROSPECTUS", "CIS"],
+    maxChunksPerPolicy: wantsOverview ? 8 : 4,
   });
 
   const answer = await generateGroundedAnswer({
@@ -296,6 +303,7 @@ export async function runComparisonSpecialist(args: {
 
   const compared = (snapshot?.results ?? [])
     .filter((item) => args.targetVariantIds.includes(item.policyVariantId))
+    .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
     .slice(0, 3);
 
   if (compared.length < 2) {
@@ -329,43 +337,51 @@ export async function runComparisonSpecialist(args: {
     return `• ${item.productName} (${item.status}, ${score}): ${summary}`;
   });
 
-  // Retrieve clause evidence per policy separately so one policy's chunk can
-  // never be cited as support for another policy.
+  // Retrieve clause evidence per policy separately in parallel so one policy's
+  // chunk can never be cited as support for another policy.
   const claims: SpecialistClaim[] = [];
   let retrievedCount = 0;
   let indexVersion: string | null = null;
 
   if (/room rent|waiting|exclusion|clause/i.test(args.query)) {
-    for (const item of compared) {
-      const retrieval = await searchScopedChunks({
-        scope: args.scope,
-        query: args.query,
-        mode: "rrf",
-        variantIds: [item.policyVariantId],
-        documentTypes: ["WORDING", "PROSPECTUS", "CIS"],
-      });
-      retrievedCount += retrieval.chunks.length;
-      if (retrieval.indexVersion) {
-        indexVersion = retrieval.indexVersion;
-      }
-
-      const topChunk = retrieval.chunks[0];
-      if (topChunk && topChunk.variantId === item.policyVariantId) {
-        const textLines = topChunk.text
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean);
-        const quote =
-          textLines[textLines.length - 1] ?? topChunk.text.slice(0, 180);
-        claims.push({
-          claimText: `${item.productName}: ${quote}`,
-          chunkId: topChunk.chunkId,
-          variantId: topChunk.variantId,
-          documentId: topChunk.documentId,
-          pdfPage: topChunk.pageNumber,
-          section: topChunk.clauseId ?? topChunk.sectionPath,
-          quote,
+    const perPolicyResults = await Promise.all(
+      compared.map(async (item) => {
+        const retrieval = await searchScopedChunks({
+          scope: args.scope,
+          query: args.query,
+          mode: "rrf",
+          variantIds: [item.policyVariantId],
+          documentTypes: ["WORDING", "PROSPECTUS", "CIS"],
         });
+
+        let ownClaim: SpecialistClaim | null = null;
+        if (retrieval.chunks.length > 0) {
+          const grounded = await generateGroundedAnswer({
+            query: args.query,
+            chunks: retrieval.chunks,
+            isMatchScoped: args.scope.matchSessionId !== null,
+          });
+          ownClaim =
+            grounded.claims.find(
+              (claim) => claim.variantId === item.policyVariantId,
+            ) ?? null;
+        }
+
+        return {
+          retrieved: retrieval.chunks.length,
+          indexVersion: retrieval.indexVersion,
+          ownClaim,
+        };
+      }),
+    );
+
+    for (const result of perPolicyResults) {
+      retrievedCount += result.retrieved;
+      if (!indexVersion && result.indexVersion) {
+        indexVersion = result.indexVersion;
+      }
+      if (result.ownClaim) {
+        claims.push(result.ownClaim);
       }
     }
   }
@@ -452,16 +468,22 @@ export async function runClaimsSpecialist(args: {
   targetVariantIds: string[];
   query: string;
 }): Promise<SpecialistOutput> {
+  // Keep compound queries focused on claim terms so comparison words don't dilute retrieval.
+  const isCompound = /compare|difference|\bvs\b|best|rank/i.test(args.query);
+  const retrievalQuery = isCompound
+    ? "claim procedure reimbursement cashless required documents"
+    : args.query;
+
   const retrieval = await searchScopedChunks({
     scope: args.scope,
-    query: args.query,
+    query: retrievalQuery,
     mode: "rrf",
     variantIds: args.targetVariantIds,
     documentTypes: ["CLAIMS_GUIDE", "WORDING"],
   });
 
   const answer = await generateGroundedAnswer({
-    query: args.query,
+    query: retrievalQuery,
     chunks: retrieval.chunks,
     isMatchScoped: args.scope.matchSessionId !== null,
   });

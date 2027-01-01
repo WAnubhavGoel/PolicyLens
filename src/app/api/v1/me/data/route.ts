@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { deleteMyDataSchema } from "@/contracts/identity";
+import { errorResponse } from "@/server/http/errors";
 import {
   getSessionFromHeaders,
   isSameOriginRequest,
@@ -16,65 +17,55 @@ export async function DELETE(request: Request) {
   const requestId = randomUUID();
 
   if (!isSameOriginRequest(request)) {
-    return Response.json(
-      {
-        code: "FORBIDDEN_ORIGIN",
-        message: "Cross-origin requests are not allowed.",
-        requestId,
-      },
-      { status: 403, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 403,
+      code: "FORBIDDEN_ORIGIN",
+      message: "Cross-origin requests are not allowed.",
+      requestId,
+    });
   }
 
   if (!isAuthConfigured()) {
-    return Response.json(
-      {
-        code: "AUTH_NOT_CONFIGURED",
-        message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
 
   if (!session) {
-    return Response.json(
-      {
-        code: "UNAUTHORIZED",
-        message: "Sign in required.",
-        requestId,
-      },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Sign in required.",
+      requestId,
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "Send JSON containing confirm: DELETE.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Send JSON containing confirm: DELETE.",
+      requestId,
+    });
   }
 
   const parsed = deleteMyDataSchema.safeParse(body);
 
   if (!parsed.success) {
-    return Response.json(
-      {
-        code: "INVALID_INPUT",
-        message: "Explicit confirmation (confirm: DELETE) is required.",
-        requestId,
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 400,
+      code: "INVALID_INPUT",
+      message: "Explicit confirmation (confirm: DELETE) is required.",
+      requestId,
+    });
   }
 
   const prisma = getPrisma();

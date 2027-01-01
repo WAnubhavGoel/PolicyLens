@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
+import { errorResponse } from "@/server/http/errors";
 import { getSessionFromHeaders } from "@/server/http/session";
-import { isDatabaseConfigured } from "@/server/lib/config";
+import { isAuthConfigured } from "@/server/lib/config";
 import { getOwnedMatchSnapshot } from "@/server/recommendation/matches";
 
 export async function GET(
@@ -12,28 +13,24 @@ export async function GET(
 
   const requestId = randomUUID();
 
-  if (!isDatabaseConfigured()) {
-    return Response.json(
-      {
-        code: "DB_NOT_CONFIGURED",
-        message: "Add DATABASE_URL to .env.",
-        requestId,
-      },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
-    );
+  if (!isAuthConfigured()) {
+    return errorResponse({
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      message: "Add DATABASE_URL and BETTER_AUTH_SECRET to .env.",
+      requestId,
+    });
   }
 
   const session = await getSessionFromHeaders(request.headers);
 
   if (!session) {
-    return Response.json(
-      {
-        code: "UNAUTHORIZED",
-        message: "Sign in or start a guest session.",
-        requestId,
-      },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Sign in or start a session.",
+      requestId,
+    });
   }
 
   const { id } = await ctx.params;
@@ -43,14 +40,12 @@ export async function GET(
   });
 
   if (!snapshot) {
-    return Response.json(
-      {
-        code: "NOT_FOUND",
-        message: "Match snapshot not found.",
-        requestId,
-      },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorResponse({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Match snapshot not found.",
+      requestId,
+    });
   }
 
   return Response.json(

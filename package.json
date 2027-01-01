@@ -19,7 +19,8 @@
     "ingest:inspect": "node scripts/ingest.ts inspect",
     "ingest:dry-run": "node scripts/ingest.ts dry-run",
     "ingest:run": "node scripts/ingest.ts ingest",
-    "ingest:resume": "node scripts/ingest.ts resume"
+    "ingest:resume": "node scripts/ingest.ts resume",
+    "eval": "node scripts/eval.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

@@ -104,7 +104,12 @@ async function extractPdfPages(filePath: string): Promise<ExtractedPage[]> {
       }
     }
 
-    const rawText = lines.join(" ").replace(/\s+/g, " ").trim();
+    // PostgreSQL rejects NUL bytes inside UTF-8 text columns.
+    const rawText = lines
+      .join(" ")
+      .replaceAll("\u0000", "")
+      .replace(/\s+/g, " ")
+      .trim();
     const quality = assessPageQuality(rawText);
 
     pages.push({

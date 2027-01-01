@@ -2,16 +2,26 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BookmarkButton } from "@/components/bookmark-button";
-import { MatchComparePanel } from "@/components/match-compare-panel";
 import { PolicyChat } from "@/components/policy-chat";
 import { getServerSession } from "@/server/http/session";
 import { getPrisma } from "@/server/lib/db";
+import { loadLatestConversation } from "@/server/rag/search";
 import { getOwnedMatchSnapshot } from "@/server/recommendation/matches";
 
 function categoryLabel(category: string): string {
   if (category === "TERM_LIFE") return "Term Life";
   if (category === "MOTOR") return "Motor";
   return "Health";
+}
+
+function dimensionLabel(dimension: string): string {
+  if (dimension === "cover_fit") return "Cover fit";
+  if (dimension === "benefits") return "Room-rent & benefits";
+  if (dimension === "waiting") return "Waiting period";
+  if (dimension === "duration_fit") return "Policy duration";
+  if (dimension === "payout_features") return "Payout options";
+  if (dimension === "addons") return "Add-ons";
+  return dimension.replaceAll("_", " ");
 }
 
 async function MatchSnapshotBody({
@@ -49,14 +59,10 @@ async function MatchSnapshotBody({
   const shortlisted = snapshot.results.filter(
     (item) => item.status === "PASS" && item.rank !== null,
   );
-  const others = snapshot.results.filter((item) => item.status !== "PASS");
-
-  const compareOptions = snapshot.results.map((item) => ({
-    policyVariantId: item.policyVariantId,
-    productName: item.productName,
-    variantName: item.variantName,
-    status: item.status,
-  }));
+  const chatHistory = await loadLatestConversation({
+    ownerId: session.userId,
+    matchSessionId: snapshot.id,
+  });
 
   return (
     <div className="flex flex-col gap-8">
@@ -71,8 +77,9 @@ async function MatchSnapshotBody({
             )}
           </div>
           <p className="text-sm text-muted">
-            {shortlisted.length} plan{shortlisted.length === 1 ? "" : "s"}{" "}
-            matched all your requirements. Ask anything in the chatbox below.
+            {shortlisted.length} matching plan
+            {shortlisted.length === 1 ? "" : "s"} found. Ask to compare or
+            explain any plan in the chatbox below.
           </p>
         </div>
 
@@ -158,6 +165,45 @@ async function MatchSnapshotBody({
                 </div>
               )}
 
+              {item.componentScores.length > 0 && (
+                <details className="rounded-lg border border-foreground/25 bg-background/60 px-4 py-2.5 text-xs">
+                  <summary className="cursor-pointer font-bold">
+                    Why recommended? (score breakdown)
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-2">
+                    {item.componentScores.map((part) => {
+                      const earned = Math.round(part.weight * part.matchValue);
+                      return (
+                        <div
+                          key={part.dimension}
+                          className="flex flex-wrap items-start justify-between gap-2 border-b border-foreground/10 pb-1.5 last:border-b-0 last:pb-0"
+                        >
+                          <div>
+                            <div className="font-bold">
+                              {dimensionLabel(part.dimension)}
+                            </div>
+                            <div className="text-muted">{part.reason}</div>
+                          </div>
+                          <span className="rounded-full border border-foreground bg-surface px-2.5 py-0.5 font-black">
+                            {earned} / {part.weight}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {item.missingEvidence.length > 0 && (
+                      <p className="pt-1 text-muted">
+                        Not yet verified: {item.missingEvidence.join(" · ")}
+                      </p>
+                    )}
+                    {!snapshot.budgetAssessed && (
+                      <p className="text-muted">
+                        Budget not assessed (live insurer quotes unavailable).
+                      </p>
+                    )}
+                  </div>
+                </details>
+              )}
+
               <div className="flex flex-wrap gap-3 border-t border-foreground/15 pt-3 text-xs">
                 {item.ruleChecks
                   .filter((c) => c.documentId && c.evidencePage !== null)
@@ -180,49 +226,14 @@ async function MatchSnapshotBody({
         </section>
       )}
 
-      <MatchComparePanel matchId={snapshot.id} options={compareOptions} />
-
-      {others.length > 0 && (
-        <details className="rounded-xl border-2 border-foreground/40 bg-surface p-4">
-          <summary className="cursor-pointer text-sm font-bold text-muted">
-            Other plans ({others.length} needs review or didn&apos;t match)
-          </summary>
-          <div className="mt-4 flex flex-col gap-3">
-            {others.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col gap-1 rounded-lg border border-foreground/30 bg-background p-4 text-sm"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-extrabold">
-                    {item.productName} — {item.variantName}
-                  </span>
-                  <span
-                    className={`brutal-badge ${
-                      item.status === "NEEDS_VERIFICATION"
-                        ? "bg-accent-amber"
-                        : "bg-accent-coral"
-                    }`}
-                  >
-                    {item.status === "NEEDS_VERIFICATION"
-                      ? "Needs review"
-                      : "Excluded"}
-                  </span>
-                </div>
-                <p className="text-xs text-muted">
-                  {item.ruleChecks
-                    .filter((c) => c.status !== "PASS")
-                    .map((c) => c.reason)
-                    .join(" · ")}
-                </p>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
-
       <section className="border-t-2 border-foreground/15 pt-6">
-        <PolicyChat matchId={snapshot.id} hasSession={true} />
+        <PolicyChat
+          matchId={snapshot.id}
+          hasSession={true}
+          canCompare={shortlisted.length >= 2}
+          initialConversationId={chatHistory.conversationId}
+          initialMessages={chatHistory.messages}
+        />
       </section>
     </div>
   );

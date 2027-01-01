@@ -41,6 +41,15 @@ export type ChatMessageDto = {
   citations: ChatCitationDto[];
 };
 
+export type ChatHistoryItem = {
+  id: string;
+  role: "USER" | "ASSISTANT";
+  text: string;
+  specialists: string[];
+  action: string | null;
+  citations: ChatCitationDto[];
+};
+
 export type GroundedAnswerResult = {
   action:
     "ANSWER" | "ABSTAIN" | "EDIT_QUESTIONNAIRE" | "CLARIFY" | "UNSUPPORTED";
