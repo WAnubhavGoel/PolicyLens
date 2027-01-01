@@ -12,6 +12,9 @@ import { getPrisma } from "@/server/lib/db";
 import { runSupervisor } from "@/server/agents/supervisor";
 import { resolvePermittedScope } from "@/server/rag/search";
 
+// Keep the route alive past the 30s multi-agent supervisor deadline on Vercel.
+export const maxDuration = 60;
+
 export async function GET(
   request: Request,
   ctx: RouteContext<"/api/v1/conversations/[id]/messages">,
